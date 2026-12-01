@@ -1121,9 +1121,12 @@ describe("merge-box conditions row", () => {
         document.head.innerHTML = "";
     });
 
-    test("in the Overview page's summary card, sits above the protected-ref note, steady", async () => {
+    test("in the Overview page's summary card, sits above the protected-ref note, steady, one rule between them", async () => {
         document.body.innerHTML =
             '<div class="Card__hashed"><section aria-label="Recommended action">Cannot update this protected ref.</section><div><section aria-label="Merge status"></section></div></div>';
+        // The card draws a rule above each of its rows but the first.
+        document.head.innerHTML =
+            "<style>.Card__hashed > * + * { border-top: 1px solid #d1d9e0; }</style>";
         const card = document.querySelector(".Card__hashed");
         card.appendChild(buildMergifyRow("default"));
         mockCheckRun(PROTECTIONS_RUN_HTML);
@@ -1139,6 +1142,8 @@ describe("merge-box conditions row", () => {
             "P",
             "DIV",
         ]);
+        const note = card.querySelector("[data-mergify-manual-merge-note]");
+        expect(getComputedStyle(note).borderTopWidth).toBe("0px");
 
         const mutations = [];
         const observer = new MutationObserver((m) => mutations.push(...m));
@@ -1148,6 +1153,7 @@ describe("merge-box conditions row", () => {
         await Promise.resolve();
         observer.disconnect();
         expect(mutations).toHaveLength(0);
+        document.head.innerHTML = "";
     });
 
     test("goes back in place when GitHub redraws its rows", async () => {
