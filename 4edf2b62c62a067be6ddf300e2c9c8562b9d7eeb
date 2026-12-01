@@ -1,0 +1,1 @@
+Requeued after an infra dequeue: the draft's ci-gate failed downloading the mergify CLI release (curl 618); the same job passed on another PR minutes later.
