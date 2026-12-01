@@ -169,6 +169,183 @@
         "summary": "conflicts with #9 ahead in the queue"
     },
     {
+        "name": "passed, waiting for its stack predecessor to merge",
+        "payload": {
+            "version": 1,
+            "state": "checking",
+            "queue_rule_name": "default",
+            "queued_at": "2026-10-16T12:00:00+00:00",
+            "estimated_time_of_merge": null,
+            "speculative_check_pr": 77,
+            "required_conditions": [
+                {
+                    "description": "check-success = ci",
+                    "match": false,
+                    "subconditions": []
+                }
+            ],
+            "step": "waiting_for_stack_predecessor",
+            "blocked_by": [12]
+        },
+        "title": "Waiting for the stack below",
+        "summary": "stacked on #12"
+    },
+    {
+        "name": "waiting for its stack predecessors, none named",
+        "payload": {
+            "version": 1,
+            "state": "checking",
+            "queue_rule_name": "default",
+            "queued_at": "2026-10-16T12:00:00+00:00",
+            "estimated_time_of_merge": null,
+            "speculative_check_pr": null,
+            "required_conditions": [],
+            "step": "waiting_for_stack_predecessor"
+        },
+        "title": "Waiting for the stack below",
+        "summary": "a stack goes through the queue from the bottom up"
+    },
+    {
+        "name": "waiting with its held stack predecessors",
+        "payload": {
+            "version": 1,
+            "state": "checking",
+            "queue_rule_name": "default",
+            "queued_at": "2026-10-16T12:00:00+00:00",
+            "estimated_time_of_merge": null,
+            "speculative_check_pr": null,
+            "required_conditions": [],
+            "step": "waiting_for_held_stack_predecessor",
+            "blocked_by": [12, 13]
+        },
+        "title": "Waiting for the stack below to enter a batch",
+        "summary": "stacked on #12, #13"
+    },
+    {
+        "name": "waiting with its held stack predecessors, none named",
+        "payload": {
+            "version": 1,
+            "state": "checking",
+            "queue_rule_name": "default",
+            "queued_at": "2026-10-16T12:00:00+00:00",
+            "estimated_time_of_merge": null,
+            "speculative_check_pr": null,
+            "required_conditions": [],
+            "step": "waiting_for_held_stack_predecessor"
+        },
+        "title": "Waiting for the stack below to enter a batch",
+        "summary": ""
+    },
+    {
+        "name": "waiting for its own base",
+        "payload": {
+            "version": 1,
+            "state": "checking",
+            "queue_rule_name": "default",
+            "queued_at": "2026-10-16T12:00:00+00:00",
+            "estimated_time_of_merge": null,
+            "speculative_check_pr": null,
+            "required_conditions": [],
+            "step": "waiting_for_base"
+        },
+        "title": "Waiting to be based on the queue's branch",
+        "summary": "based on another branch"
+    },
+    {
+        "name": "waiting for the base of its stack predecessors",
+        "payload": {
+            "version": 1,
+            "state": "checking",
+            "queue_rule_name": "default",
+            "queued_at": "2026-10-16T12:00:00+00:00",
+            "estimated_time_of_merge": null,
+            "speculative_check_pr": null,
+            "required_conditions": [],
+            "step": "waiting_for_base",
+            "blocked_by": [12, 13]
+        },
+        "title": "Waiting to be based on the queue's branch",
+        "summary": "#12, #13 are based on another branch"
+    },
+    {
+        "name": "waiting for the base of its stack predecessor",
+        "payload": {
+            "version": 1,
+            "state": "checking",
+            "queue_rule_name": "default",
+            "queued_at": "2026-10-16T12:00:00+00:00",
+            "estimated_time_of_merge": null,
+            "speculative_check_pr": null,
+            "required_conditions": [],
+            "step": "waiting_for_base",
+            "blocked_by": [12]
+        },
+        "title": "Waiting to be based on the queue's branch",
+        "summary": "#12 is based on another branch"
+    },
+    {
+        "name": "waiting for scope capacity",
+        "payload": {
+            "version": 1,
+            "state": "checking",
+            "queue_rule_name": "default",
+            "queued_at": "2026-10-16T12:00:00+00:00",
+            "estimated_time_of_merge": null,
+            "speculative_check_pr": null,
+            "required_conditions": [],
+            "step": "waiting_for_scope_capacity"
+        },
+        "title": "Waiting for scope capacity",
+        "summary": "its scopes already check as many batches as they can"
+    },
+    {
+        "name": "waiting for a failed batch ahead",
+        "payload": {
+            "version": 1,
+            "state": "checking",
+            "queue_rule_name": "default",
+            "queued_at": "2026-10-16T12:00:00+00:00",
+            "estimated_time_of_merge": null,
+            "speculative_check_pr": null,
+            "required_conditions": [],
+            "step": "waiting_for_bisection",
+            "blocked_by": [12, 13]
+        },
+        "title": "Waiting for a failed batch ahead",
+        "summary": "#12, #13 failed their checks"
+    },
+    {
+        "name": "waiting for a failed batch ahead of one pull request",
+        "payload": {
+            "version": 1,
+            "state": "checking",
+            "queue_rule_name": "default",
+            "queued_at": "2026-10-16T12:00:00+00:00",
+            "estimated_time_of_merge": null,
+            "speculative_check_pr": null,
+            "required_conditions": [],
+            "step": "waiting_for_bisection",
+            "blocked_by": [12]
+        },
+        "title": "Waiting for a failed batch ahead",
+        "summary": "#12 failed its checks"
+    },
+    {
+        "name": "waiting for a failed batch ahead, none named",
+        "payload": {
+            "version": 1,
+            "state": "checking",
+            "queue_rule_name": "default",
+            "queued_at": "2026-10-16T12:00:00+00:00",
+            "estimated_time_of_merge": null,
+            "speculative_check_pr": null,
+            "required_conditions": [],
+            "step": "waiting_for_bisection"
+        },
+        "title": "Waiting for a failed batch ahead",
+        "summary": ""
+    },
+    {
         "name": "checks postponed",
         "payload": {
             "version": 1,

@@ -17,6 +17,11 @@ const STEPS = new Set([
     "waiting_for_schedule",
     "blocked_by_frozen_batch",
     "conflict_deferred",
+    "waiting_for_stack_predecessor",
+    "waiting_for_base",
+    "waiting_for_scope_capacity",
+    "waiting_for_bisection",
+    "waiting_for_held_stack_predecessor",
     "checks_postponed",
     "waiting_for_requeue",
     "ready_to_merge",
@@ -129,6 +134,7 @@ export function clockTime(iso) {
 }
 
 const _prList = (pulls) => pulls.map((n) => `#${n}`).join(", ");
+const _forCount = (pulls, one, several) => (pulls.length > 1 ? several : one);
 
 // The title, icon and lines a queued row draws for its step, or null to keep
 // the state's own. `state` is the payload's.
@@ -185,6 +191,56 @@ export function describeQueueStep(state, detail) {
                         ? `conflicts with ${_prList(detail.blockedBy)} ahead in the queue`
                         : "conflicts with a pull request ahead in the queue",
                 ],
+            };
+        // The engine's own headings name the queue's branch and the held
+        // scopes, which the payload does not carry: these name only the pull
+        // requests in `blocked_by`.
+        case "waiting_for_stack_predecessor":
+            return {
+                title: "Waiting for the stack below",
+                icon: "clock",
+                notes: [
+                    detail.blockedBy
+                        ? `stacked on ${_prList(detail.blockedBy)}`
+                        : "a stack goes through the queue from the bottom up",
+                ],
+            };
+        case "waiting_for_held_stack_predecessor":
+            return {
+                title: "Waiting for the stack below to enter a batch",
+                icon: "clock",
+                notes: detail.blockedBy
+                    ? [`stacked on ${_prList(detail.blockedBy)}`]
+                    : [],
+            };
+        // With no pull request named, the note holds for its own base and for
+        // a stack predecessor's: a stacked pull request is based on the
+        // branch of the one below it.
+        case "waiting_for_base":
+            return {
+                title: "Waiting to be based on the queue's branch",
+                icon: "clock",
+                notes: [
+                    detail.blockedBy
+                        ? `${_prList(detail.blockedBy)} ${_forCount(detail.blockedBy, "is", "are")} based on another branch`
+                        : "based on another branch",
+                ],
+            };
+        case "waiting_for_scope_capacity":
+            return {
+                title: "Waiting for scope capacity",
+                icon: "clock",
+                notes: ["its scopes already check as many batches as they can"],
+            };
+        case "waiting_for_bisection":
+            return {
+                title: "Waiting for a failed batch ahead",
+                icon: "clock",
+                notes: detail.blockedBy
+                    ? [
+                          `${_prList(detail.blockedBy)} failed ${_forCount(detail.blockedBy, "its", "their")} checks`,
+                      ]
+                    : [],
             };
         case "checks_postponed":
             return {
