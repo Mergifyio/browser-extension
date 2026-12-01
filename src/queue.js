@@ -1235,10 +1235,11 @@ export function syncQueueConditionsSections() {
     }
 }
 
-// Where the conditions row lands right above Mergify's row (the Overview
-// page's summary card, a classic box without a checks row), each would draw
-// the rule between them. A stylesheet rule rather than a style set per tick,
-// so that rebuilding either row needs nothing more.
+// Where the conditions row lands right above Mergify's row or the
+// protected-ref note (the Overview page's summary card, a classic box without
+// a checks row), both would draw a rule between them: the lower one goes. A
+// stylesheet rule rather than a style set per tick, so that rebuilding either
+// row needs nothing more.
 const ADJACENT_ROWS_STYLE_ID = "mergify-adjacent-rows-style";
 function _ensureAdjacentRowsStyle() {
     if (document.getElementById(ADJACENT_ROWS_STYLE_ID)) return;
@@ -1246,7 +1247,7 @@ function _ensureAdjacentRowsStyle() {
     style.id = ADJACENT_ROWS_STYLE_ID;
     // !important: the row's top rule is Primer's border-top utility, which
     // is itself !important.
-    style.textContent = `[${CONDITIONS_SECTION_ATTR}] + [${MERGE_BOX_ROW_ATTR}] { border-top: 0 !important; }`;
+    style.textContent = `[${CONDITIONS_SECTION_ATTR}] + :is([${MERGE_BOX_ROW_ATTR}], [${MANUAL_MERGE_NOTE_ATTR}]) { border-top: 0 !important; }`;
     document.head.appendChild(style);
 }
 
