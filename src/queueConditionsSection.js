@@ -486,7 +486,8 @@ function _detailsOnly(runUrl) {
 // Where the row goes in the merge box: right after GitHub's checks row, so it
 // reads as the next thing standing between the pull request and the queue;
 // without one (a merged pull request), after GitHub's own rows, before
-// "Merging is blocked" or the band of merge buttons and Mergify's actions.
+// "Merging is blocked" or the band of merge buttons and Mergify's actions,
+// and above the protected-ref note that sits on Mergify's actions.
 export function placeQueueConditionsSection(container, section) {
     const rows = Array.from(container.children);
     const checks = rows.find(
@@ -502,7 +503,8 @@ export function placeQueueConditionsSection(container, section) {
                     el !== section &&
                     (el.getAttribute("aria-label") === "Merging is blocked" ||
                         el.classList.contains("bgColor-muted") ||
-                        el.hasAttribute("data-mergify-merge-box-row")),
+                        el.hasAttribute("data-mergify-merge-box-row") ||
+                        el.hasAttribute("data-mergify-manual-merge-note")),
             ) ?? null;
     }
     if (before === section) return;
