@@ -1121,6 +1121,35 @@ describe("merge-box conditions row", () => {
         document.head.innerHTML = "";
     });
 
+    test("in the Overview page's summary card, sits above the protected-ref note, steady", async () => {
+        document.body.innerHTML =
+            '<div class="Card__hashed"><section aria-label="Recommended action">Cannot update this protected ref.</section><div><section aria-label="Merge status"></section></div></div>';
+        const card = document.querySelector(".Card__hashed");
+        card.appendChild(buildMergifyRow("default"));
+        mockCheckRun(PROTECTIONS_RUN_HTML);
+        await fetchQueueState();
+
+        updateAllMergifyRows();
+
+        // The protected-ref note, then Mergify's row.
+        expect(rowOrder(card)).toEqual([
+            "Recommended action",
+            "DIV",
+            "Queue conditions",
+            "P",
+            "DIV",
+        ]);
+
+        const mutations = [];
+        const observer = new MutationObserver((m) => mutations.push(...m));
+        observer.observe(card, { childList: true });
+        updateAllMergifyRows();
+        updateAllMergifyRows();
+        await Promise.resolve();
+        observer.disconnect();
+        expect(mutations).toHaveLength(0);
+    });
+
     test("goes back in place when GitHub redraws its rows", async () => {
         const box = mergeBox();
         mockCheckRun(PROTECTIONS_RUN_HTML);
