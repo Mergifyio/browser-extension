@@ -29,6 +29,12 @@ const PAYLOAD_STATES = new Set([
 const MARKER_REGEX =
     /^DO NOT EDIT\n-\*- Mergify Payload -\*-\n(.+)\n-\*- Mergify Payload End -\*-/m;
 
+// The status card's JSON, on one line. The engine escapes `<`, `>` and `&`
+// in it, so the first ` -->` ends it.
+const REPORT_REGEX = /<!-- mergify:report (.+?) -->/;
+export const REPORT_SCHEMA = "mergify.report/2";
+const REPORT_KIND = "merge_queue.status";
+
 function _parseJson(text) {
     try {
         const raw = JSON.parse(text);
@@ -62,9 +68,38 @@ function _parseV1(commentSource) {
     return _hasState(raw) ? raw : null;
 }
 
+// The v2 block uses v1's field names for the queue state, so the rest of
+// the extension reads either one.
+function _parseReport(commentSource) {
+    const match = REPORT_REGEX.exec(commentSource);
+    const raw = match && _parseJson(match[1]);
+    if (!raw) return null;
+    if (raw.schema !== REPORT_SCHEMA || raw.kind !== REPORT_KIND) {
+        debug("mqPayload: report", raw.schema, raw.kind, "not supported");
+        return null;
+    }
+    return _hasState(raw) ? raw : null;
+}
+
+// The queue state a status comment carries: its v2 block, the status card's
+// JSON, or else its v1 block, the only one an engine without the card writes.
 export function parsePayload(commentSource) {
     if (typeof commentSource !== "string") return null;
-    return _parseV1(commentSource);
+    const v1 = _parseV1(commentSource);
+    const report = _parseReport(commentSource);
+    if (!report) return v1;
+    // A comment too long for the condition trees leaves them out of the v2
+    // block only, the v1 block beside it keeping them.
+    if (v1 && report.required_conditions.length === 0) {
+        report.required_conditions = v1.required_conditions;
+        if (report.dequeue_reason && v1.dequeue_reason?.conditions) {
+            report.dequeue_reason = {
+                ...report.dequeue_reason,
+                conditions: v1.dequeue_reason.conditions,
+            };
+        }
+    }
+    return report;
 }
 
 // Pull the raw markdown source out of an inline edit-form <textarea>.

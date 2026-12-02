@@ -1,6 +1,7 @@
 const {
     parsePayload,
     PAYLOAD_VERSION,
+    REPORT_SCHEMA,
     findLatestStatusCommentSync,
     resolveLatestStatusCommentPayload,
 } = require("../mqPayload");
@@ -121,6 +122,99 @@ describe("parsePayload", () => {
         const out = parsePayload(markdown);
         expect(out).not.toBeNull();
         expect(out.state).toBe("checking");
+    });
+});
+
+// The v2 block as the engine writes it at the top of a carded comment
+// (Mergifyio/monorepo, 2026-12): one line, `<`, `>` and `&` escaped.
+const report = (fields = {}) => ({
+    schema: REPORT_SCHEMA,
+    kind: "merge_queue.status",
+    pull_request: { repository: "Mergifyio/monorepo", number: 59353 },
+    heading: "Left the queue · `root-linter / docs-links` fails",
+    state: "dequeued",
+    queue_rule_name: "default",
+    queued_at: "2026-12-01T12:20:30.664392+00:00",
+    estimated_time_of_merge: null,
+    speculative_check_pr: null,
+    required_conditions: [],
+    left_at: "2026-12-01T12:38:36.072527+00:00",
+    dequeue_reason: {
+        code: "CHECKS_FAILED",
+        label: "checks failed",
+        checks: ["root-linter / docs-links"],
+        checks_count: 1,
+    },
+    links: { dashboard: "https://dashboard.mergify.com/" },
+    ...fields,
+});
+const reportBlock = (raw) =>
+    `<!-- mergify:report ${JSON.stringify(raw)
+        .replaceAll("&", "\\u0026")
+        .replaceAll("<", "\\u003c")
+        .replaceAll(">", "\\u003e")} -->`;
+const carded = (raw, v1 = null) =>
+    [reportBlock(raw), "### Left the queue", v1 && wrap(v1)]
+        .filter(Boolean)
+        .join("\n\n");
+
+describe("parsePayload — the status card's v2 block", () => {
+    test("reads the v2 block of a comment that has no v1 block", () => {
+        const out = parsePayload(carded(report()));
+        expect(out.state).toBe("dequeued");
+        expect(out.dequeue_reason.label).toBe("checks failed");
+        expect(out.left_at).toBe("2026-12-01T12:38:36.072527+00:00");
+    });
+
+    test("reads the v2 block over the v1 block beside it", () => {
+        const out = parsePayload(
+            carded(report({ state: "merged" }), validJson),
+        );
+        expect(out.schema).toBe(REPORT_SCHEMA);
+        expect(out.state).toBe("merged");
+    });
+
+    test("reads a string the engine escaped to stay in the HTML comment", () => {
+        const name = "lint --> <b>&</b>";
+        const out = parsePayload(
+            carded(
+                report({
+                    dequeue_reason: { label: "checks failed", checks: [name] },
+                }),
+            ),
+        );
+        expect(out.dequeue_reason.checks).toEqual([name]);
+    });
+
+    test.each([
+        ["a later schema", { schema: "mergify.report/3" }],
+        ["another comment's kind", { kind: "merge_queue.offer" }],
+        ["an unknown state", { state: "exploded" }],
+        ["no condition list", { required_conditions: undefined }],
+    ])("falls back to the v1 block on %s", (_label, fields) => {
+        const out = parsePayload(carded(report(fields), validJson));
+        expect(out.version).toBe(1);
+        expect(out.state).toBe("checking");
+        expect(parsePayload(carded(report(fields)))).toBeNull();
+    });
+
+    test("falls back to the v1 block when the v2 JSON is malformed", () => {
+        const source = `<!-- mergify:report {"schema": -->\n\n${wrap(validJson)}`;
+        expect(parsePayload(source).version).toBe(1);
+    });
+
+    test("takes the condition trees a long comment kept in v1 only", () => {
+        const trees = JSON.parse(validJson).required_conditions;
+        const v1 = JSON.stringify({
+            ...JSON.parse(validJson),
+            state: "dequeued",
+            dequeue_reason: { label: "checks failed", conditions: trees },
+        });
+        const out = parsePayload(carded(report(), v1));
+        expect(out.schema).toBe(REPORT_SCHEMA);
+        expect(out.required_conditions).toEqual(trees);
+        expect(out.dequeue_reason.conditions).toEqual(trees);
+        expect(out.dequeue_reason.checks).toEqual(["root-linter / docs-links"]);
     });
 });
 
@@ -299,6 +393,23 @@ describe("findLatestStatusCommentSync", () => {
         expect(findLatestStatusCommentSync()).toEqual({
             payload: null,
             commentId: "100",
+        });
+    });
+
+    test("reads the queue state from a status card's v2 block", () => {
+        appendComments({
+            bot: true,
+            commentId: "100",
+            body: CARD_REPORT_HTML,
+            inlineSource: carded(report({ state: "waiting" })),
+        });
+        expect(findLatestStatusCommentSync()).toEqual({
+            payload: expect.objectContaining({
+                schema: REPORT_SCHEMA,
+                state: "waiting",
+            }),
+            commentId: "100",
+            read: true,
         });
     });
 
