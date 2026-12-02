@@ -29,20 +29,26 @@ const PAYLOAD_STATES = new Set([
 const MARKER_REGEX =
     /^DO NOT EDIT\n-\*- Mergify Payload -\*-\n(.+)\n-\*- Mergify Payload End -\*-/m;
 
-export function parsePayload(commentSource) {
-    if (typeof commentSource !== "string") return null;
-    const match = MARKER_REGEX.exec(commentSource);
-    if (!match) return null;
-
-    let raw;
+function _parseJson(text) {
     try {
-        raw = JSON.parse(match[1]);
+        const raw = JSON.parse(text);
+        return raw && typeof raw === "object" ? raw : null;
     } catch (err) {
         debug("mqPayload: invalid JSON", err);
         return null;
     }
+}
 
-    if (!raw || typeof raw !== "object") return null;
+function _hasState(raw) {
+    return (
+        PAYLOAD_STATES.has(raw.state) && Array.isArray(raw.required_conditions)
+    );
+}
+
+function _parseV1(commentSource) {
+    const match = MARKER_REGEX.exec(commentSource);
+    const raw = match && _parseJson(match[1]);
+    if (!raw) return null;
     if (typeof raw.version !== "number") return null;
     if (raw.version > PAYLOAD_VERSION) {
         debug(
@@ -53,10 +59,12 @@ export function parsePayload(commentSource) {
         );
         return null;
     }
-    if (!PAYLOAD_STATES.has(raw.state)) return null;
-    if (!Array.isArray(raw.required_conditions)) return null;
+    return _hasState(raw) ? raw : null;
+}
 
-    return raw;
+export function parsePayload(commentSource) {
+    if (typeof commentSource !== "string") return null;
+    return _parseV1(commentSource);
 }
 
 // Pull the raw markdown source out of an inline edit-form <textarea>.
