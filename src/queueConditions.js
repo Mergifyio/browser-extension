@@ -1,5 +1,6 @@
-// The queue entry conditions of a pull request not in the queue yet, read off
-// the "Mergify Merge Queue" check run page.
+// The queue entry conditions of a pull request not in the queue yet, or what
+// else holds its queue request out, read off the "Mergify Merge Queue" check
+// run page.
 //
 // The engine writes them as data in the check's summary: an empty
 // <span itemprop="mergify.v1.<base64url JSON>">, the status report's
@@ -7,6 +8,8 @@
 // required_conditions. GitHub keeps that attribute byte for byte and the span
 // takes no room, no focus and no place in the accessibility tree. Nothing here
 // reads the summary's text.
+
+import { readQueueRequestHold } from "./queueDetail.js";
 
 const PAYLOAD_ATTRIBUTE_PREFIX = "mergify.v1.";
 
@@ -44,30 +47,36 @@ export function isUntargetedBaseCheckPage(runHtml) {
 // when the check carries it, null when it does not (an older engine, or a tree
 // too large for the span): the pull request still waits, on something only
 // the check page can explain.
+// A queue request held out of the queue by something else reads
+// { met: false, entry: null, runUrl, hold }: the check's title names the hold,
+// one title per hold, and its payload carries it as data (readQueueRequestHold).
 export function parseQueueConditionsPage(runHtml, runUrl = null) {
     if (typeof runHtml !== "string") return null;
     if (
         !runHtml.includes(READY_CHECK_TITLE) &&
-        !runHtml.includes(WAITING_CHECK_TITLE)
+        !runHtml.includes(WAITING_CHECK_TITLE) &&
+        !runHtml.includes(PAYLOAD_ATTRIBUTE_PREFIX)
     )
         return null;
     const doc = new DOMParser().parseFromString(runHtml, "text/html");
+    const payload = _readPayload(doc);
+    const hold = readQueueRequestHold(payload);
+    if (hold) return { met: false, entry: null, runUrl, hold };
     const titles = _checkTitles(doc);
     const ready = titles.includes(READY_CHECK_TITLE);
     // A dequeued pull request keeps the queue's last check, whose conditions
     // are the ones to MERGE: only a check about getting in is read.
     if (!ready && !titles.some((t) => t.startsWith(WAITING_CHECK_TITLE)))
         return null;
-    const entry = _readPayloadTree(doc);
+    const entry = parseRequiredConditions(payload?.required_conditions);
     return { met: ready, entry, runUrl };
 }
 
-function _readPayloadTree(doc) {
+function _readPayload(doc) {
     const span = doc.querySelector(
         `span[itemprop^="${PAYLOAD_ATTRIBUTE_PREFIX}"]`,
     );
     if (!span) return null;
-    let payload;
     try {
         const encoded = span
             .getAttribute("itemprop")
@@ -78,11 +87,10 @@ function _readPayloadTree(doc) {
             atob(encoded + "=".repeat((4 - (encoded.length % 4)) % 4)),
             (c) => c.charCodeAt(0),
         );
-        payload = JSON.parse(new TextDecoder().decode(bytes));
+        return JSON.parse(new TextDecoder().decode(bytes));
     } catch {
         return null;
     }
-    return parseRequiredConditions(payload?.required_conditions);
 }
 
 // The payload's required_conditions as the tree draws them; null for none.

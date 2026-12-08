@@ -4,7 +4,8 @@
 // show, GitHub's chevron to unfold it.
 //
 // One row for the whole lifecycle. Before the queue it says whether the pull
-// request can enter, from the merge queue check's conditions; once queued, what
+// request can enter, from the merge queue check's conditions, or what else
+// holds its queue request out; once queued, what
 // the queue is doing with it, from the status report's payload: checking,
 // paused, frozen, bisecting, merged, dequeued.
 //
@@ -19,6 +20,7 @@ import {
 } from "./queueConditionsTree.js";
 import {
     dequeueReasonText,
+    describeQueueRequestHold,
     describeQueueStep,
     failingChecksText,
 } from "./queueDetail.js";
@@ -64,6 +66,15 @@ const STATES = {
         circle: "bgColor-danger-emphasis",
         fill: "var(--bgColor-danger-emphasis, #cf222e)",
         icon: "x",
+    },
+    // A queue request held out by something besides its conditions: still
+    // a request, so the conditions' neutral wait, never the queue's yellow.
+    // Each hold titles the row itself.
+    held: {
+        title: "Queue request held",
+        circle: "bgColor-neutral-emphasis",
+        fill: "var(--bgColor-neutral-emphasis, #59636e)",
+        icon: "clock",
     },
     // In the queue: GitHub's in-progress yellow, its merged purple, its red.
     checking: {
@@ -128,10 +139,22 @@ export const QUEUE_PAYLOAD_STATES = new Set([
     "dequeued",
 ]);
 
-// What the row shows for a model: { conditions } before the queue, { queue }
-// once in it. queue: { state, queuedAt, eta, specPr, required, mergedMessage,
-// repoPath }.
+// What the row shows for a model: { conditions } or { hold, pull } before the
+// queue, { queue } once in it. queue: { state, queuedAt, eta, specPr,
+// required, mergedMessage, repoPath }.
 function _view(model) {
+    if (model.hold) {
+        const words = describeQueueRequestHold(model.hold, model.pull);
+        return {
+            state: "held",
+            title: words.title,
+            label: "Queue request",
+            // The pull requests it names are what to act on: never cut off.
+            wraps: true,
+            summary: words.notes,
+            body: null,
+        };
+    }
     if (model.conditions) {
         const verdict = conditionsVerdict(model.conditions);
         if (!verdict) return null;

@@ -23,7 +23,12 @@ import {
     QUEUE_PAYLOAD_STATES,
     sectionStartsExpanded,
 } from "./queueConditionsSection.js";
-import { readQueueDetail } from "./queueDetail.js";
+import {
+    describeQueueRequestHold,
+    readQueueDetail,
+    readQueueRequestHold,
+    stackRequestAbove,
+} from "./queueDetail.js";
 import { resetStackState } from "./stacks.js";
 
 const QUEUE_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true" focusable="false"><path d="M2 4a1 1 0 1 0 0-2 1 1 0 0 0 0 2Zm3.75-1.5a.75.75 0 0 0 0 1.5h8.5a.75.75 0 0 0 0-1.5h-8.5Zm0 5a.75.75 0 0 0 0 1.5h8.5a.75.75 0 0 0 0-1.5h-8.5Zm0 5a.75.75 0 0 0 0 1.5h8.5a.75.75 0 0 0 0-1.5h-8.5ZM3 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0Zm-1 6a1 1 0 1 1 0-2 1 1 0 0 1 0 2Z"/></svg>`;
@@ -486,6 +491,8 @@ export function deriveQueueButtonState() {
     // so queueing or commanding it would invalidate the batch.
     if (isMergeQueueBatchPr()) return "batch";
     const checkRunQueued = isPullRequestQueued();
+    // The check holds a queue request out of the queue only when there is one.
+    const held = !checkRunQueued && Boolean(lastKnownQueueConditions?.hold);
     const lastCmd = findLastMergifyCommand();
     // Only show pending state when the command hasn't been acknowledged yet.
     // Once Mergify thumbs-ups the comment, it was processed — trust the check run.
@@ -495,7 +502,8 @@ export function deriveQueueButtonState() {
             // "queuing…" spinner for a stale queue command on a draft.
             return isPullRequestDraft() ? "draft" : "queuing";
         }
-        if (lastCmd.command === "dequeue" && checkRunQueued) return "dequeuing";
+        if (lastCmd.command === "dequeue" && (checkRunQueued || held))
+            return "dequeuing";
     }
     if (checkRunQueued) return "queued";
     // A draft PR that isn't queued can't be added — grey out the "Add to merge
@@ -503,7 +511,7 @@ export function deriveQueueButtonState() {
     // already in the queue keeps its dequeue affordance even as a draft (e.g.
     // converted to draft while queued); draft only disables the add action.
     if (isPullRequestDraft()) return "draft";
-    return "unqueued";
+    return held ? "requested" : "unqueued";
 }
 
 // The Overview editor's Comment button carries GitHub's telemetry tag. GitHub
@@ -582,7 +590,8 @@ export function postCommandAndUpdate(command) {
 }
 
 // Whether the queue command posted from this page still waits for the queue
-// to confirm it: no payload queued since the click, within the window.
+// to answer it: no payload queued since the click, nor a hold, within the
+// window. The click needed conditions that matched, so a hold came after it.
 function _joiningQueue(payload) {
     const request = queueJoinRequest;
     if (!request) return false;
@@ -594,12 +603,24 @@ function _joiningQueue(payload) {
         return false;
     }
     const queuedAt = Date.parse(payload?.queued_at ?? "");
-    const confirmed =
-        payload &&
-        QUEUE_PAYLOAD_STATES.has(payload.state) &&
-        queuedAt >= request.at - QUEUE_JOIN_CLOCK_SKEW_MS;
-    if (confirmed) queueJoinRequest = null;
-    return !confirmed;
+    const answered =
+        (payload &&
+            QUEUE_PAYLOAD_STATES.has(payload.state) &&
+            queuedAt >= request.at - QUEUE_JOIN_CLOCK_SKEW_MS) ||
+        _queueRequestHold(payload) !== null;
+    if (answered) queueJoinRequest = null;
+    return !answered;
+}
+
+// What holds the pull request's queue request out of the queue, besides its
+// conditions: its status report's payload says it, its merge queue check too,
+// the only one to say it before there is a report. Null beside a payload in
+// another state: the pull request is in the queue, or left it.
+function _queueRequestHold(payload) {
+    if (payload && payload.state !== "waiting") return null;
+    return (
+        readQueueRequestHold(payload) ?? lastKnownQueueConditions?.hold ?? null
+    );
 }
 
 export function buildMergeBoxButton(
@@ -674,7 +695,9 @@ function neutralizeButton(btn) {
 // `conditions` are the queue entry conditions the check reports: an add
 // button for a pull request that does not match them yet is drawn grey, the
 // way GitHub greys its own merge button, and says the request will wait.
-export function buildQueueButton(state, conditions) {
+// `hold` is what else holds the pull request's queue request out of the queue
+// (_queueRequestHold): its request then waits on that, not on its conditions.
+export function buildQueueButton(state, conditions, hold = null) {
     let btn;
     switch (state) {
         case "queuing":
@@ -709,21 +732,35 @@ export function buildQueueButton(state, conditions) {
             );
             btn.onclick = () => postCommandAndUpdate("dequeue");
             break;
-        case "requested":
+        case "requested": {
             // The queue command is recorded: offering to add the pull request
             // again would say it is not. It is not in the queue either, so
             // this is GitHub's "Disable auto-merge", not a red removal.
+            // A dequeue on a stack member holding a copy of the request raised
+            // above cancels that request, for every member it covers.
+            const above = stackRequestAbove(
+                hold,
+                Number(getPullRequestData().pull),
+            );
             btn = buildMergeBoxButton(
                 "dequeue",
-                "Cancel queue request",
-                "The pull request enters the merge queue once its queue conditions match: cancel the request",
+                above
+                    ? "Cancel queue request for the stack"
+                    : "Cancel queue request",
+                above
+                    ? `Cancel the queue request raised on #${above}, for the whole stack up to #${above}`
+                    : hold
+                      ? "Cancel the pull request's queue request"
+                      : "The pull request enters the merge queue once its queue conditions match: cancel the request",
                 false,
                 "secondary",
             );
             btn.onclick = () => postCommandAndUpdate("dequeue");
             break;
+        }
         default: {
-            const unmet = conditions?.met === false;
+            // A check naming a hold reads `met: false` whatever its conditions.
+            const unmet = conditions?.met === false && !conditions.hold;
             btn = buildMergeBoxButton(
                 "queue",
                 "Add to merge queue",
@@ -868,8 +905,9 @@ function _currentReportId() {
 }
 
 // States in which the PR is not in the queue yet, so what keeps it out is
-// worth showing next to the button that would put it in.
-const PRE_QUEUE_STATES = new Set(["unqueued", "queuing"]);
+// worth showing next to the button that would put it in, or that cancels its
+// held request.
+const PRE_QUEUE_STATES = new Set(["unqueued", "queuing", "requested"]);
 
 function legacyConditions(state) {
     if (!PRE_QUEUE_STATES.has(state)) return null;
@@ -892,7 +930,9 @@ function buildLegacyDefaultRow() {
     if (state !== "merged" && state !== "closed" && state !== "batch") {
         const buttons = document.createElement("div");
         buttons.style.cssText = "display:flex;gap:6px;";
-        buttons.appendChild(buildQueueButton(state, conditions));
+        buttons.appendChild(
+            buildQueueButton(state, conditions, conditions?.hold),
+        );
         appendRefreshButton(buttons);
         row.appendChild(buttons);
     }
@@ -933,7 +973,9 @@ function buildLegacySidebarRow() {
     if (state !== "merged" && state !== "closed" && state !== "batch") {
         const buttons = document.createElement("div");
         buttons.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
-        buttons.appendChild(buildQueueButton(state, conditions));
+        buttons.appendChild(
+            buildQueueButton(state, conditions, conditions?.hold),
+        );
         appendRefreshButton(buttons);
         row.appendChild(buttons);
     }
@@ -1073,7 +1115,8 @@ function buildManualMergeNote(base) {
 
 // What the merge-box row shows: the queue's state from the status report's
 // payload once the pull request is queued (merged and dequeued included), the
-// queue conditions before that and while a queue command waits on them.
+// queue conditions before that and while a queue command waits on them, or
+// what else holds that command's request out of the queue.
 function _sectionModel() {
     if (isMergeQueueBatchPr()) return null;
     const payload = _currentPayload();
@@ -1100,6 +1143,8 @@ function _sectionModel() {
         };
     }
     if (!isPullRequestOpen() || isPullRequestDraft()) return null;
+    const hold = _queueRequestHold(payload);
+    if (hold) return { hold, pull: Number(getPullRequestData().pull) };
     const conditions = payload
         ? waitingConditions(payload)
         : legacyConditions(deriveQueueButtonState());
@@ -1264,9 +1309,11 @@ function _rowStillApplies(section, pull) {
 
 // A queue state drawn from the status comment's payload does not outlive the
 // payload: mqPayload drops it only on a definite read without one (a
-// cancelled command rewrites the comment), never on a failed read.
+// cancelled command rewrites the comment), never on a failed read. Nor does
+// a hold outlive both the payload and the check that named it.
 function _queueStateLostItsPayload(section) {
     const state = section.getAttribute(CONDITIONS_SECTION_ATTR);
+    if (state === "held") return !_queueRequestHold(_currentPayload());
     return (
         (QUEUE_PAYLOAD_STATES.has(state) || state === "joining") &&
         !_currentPayload()
@@ -1366,7 +1413,8 @@ function _legacyPatch(row, variant = "default") {
     }
     if (!oldBtn) return;
     if (oldBtn.getAttribute("data-mergify-queue-btn") === derived) return;
-    const newBtn = buildQueueButton(derived, legacyConditions(derived));
+    const conditions = legacyConditions(derived);
+    const newBtn = buildQueueButton(derived, conditions, conditions?.hold);
     oldBtn.replaceWith(newBtn);
     debug("Legacy queue button state:", derived);
 }
@@ -1466,8 +1514,12 @@ function _buildBlockersBlock(blockers, headingContent, blockCss) {
 // reading it, so the waiting row borrows that list.
 function waitingConditions(payload) {
     // A check that says the conditions match is about to hand over to the
-    // queue: nothing to wait on.
-    if (payload.state !== "waiting" || lastKnownQueueConditions?.met)
+    // queue: nothing to wait on. A held request waits on its hold instead.
+    if (
+        payload.state !== "waiting" ||
+        lastKnownQueueConditions?.met ||
+        _queueRequestHold(payload)
+    )
         return null;
     return lastKnownQueueConditions;
 }
@@ -1624,7 +1676,7 @@ function buildBrandAndLinks() {
     return info;
 }
 
-function buildButtonsRow(queueButtonState) {
+function buildButtonsRow(queueButtonState, hold) {
     const row = document.createElement("div");
     row.style.cssText =
         "display:flex;align-items:center;gap:8px;padding:var(--base-size-16,16px)!important;flex-wrap:wrap;";
@@ -1632,7 +1684,7 @@ function buildButtonsRow(queueButtonState) {
         const buttons = document.createElement("div");
         buttons.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
         buttons.appendChild(
-            buildQueueButton(queueButtonState, lastKnownQueueConditions),
+            buildQueueButton(queueButtonState, lastKnownQueueConditions, hold),
         );
         appendRefreshButton(buttons);
         row.appendChild(buttons);
@@ -1686,7 +1738,18 @@ function buildEtaMetaContent(payload) {
     }
     const waiting =
         payload.state === "times" ? null : waitingConditions(payload);
-    if (waiting) {
+    const hold = _queueRequestHold(payload);
+    if (hold) {
+        // "waiting for the rest of the stack": the merge-box row's title,
+        // after the "Requested" pill.
+        const { title } = describeQueueRequestHold(
+            hold,
+            Number(getPullRequestData().pull),
+        );
+        parts.push(
+            document.createTextNode(title[0].toLowerCase() + title.slice(1)),
+        );
+    } else if (waiting) {
         parts.push(
             document.createTextNode(
                 // The merge-box row counts them; a second count here would
@@ -1785,7 +1848,8 @@ function deriveQueueButtonStateFromPayload(state) {
         state === "bisecting"
     )
         return "queued";
-    // "waiting" is a queue command waiting for the queue conditions. A
+    // "waiting" is a queue command waiting for the queue conditions, or for
+    // what holds its request out of the queue. A
     // dequeue command posted after its report cancels it, which the report
     // says only once the engine rewrites it. One posted before the report
     // ended an earlier request: this one came from a checkbox or a queue rule.
@@ -1825,6 +1889,9 @@ function _richRowHash(payload, variant, data) {
         e: payload.estimated_time_of_merge,
         spr: payload.speculative_check_pr,
         rc: payload.required_conditions,
+        // The cancel button and the sidebar's line say what holds the
+        // request.
+        h: payload.queue_request_hold,
         // The waiting row and the add button render the check run's
         // conditions, not the payload's, so a change there must not be
         // deduped away.
@@ -1863,7 +1930,7 @@ export function buildRichRow(payload, variant = "default") {
     }
 
     const queueBtnState = deriveQueueButtonStateFromPayload(payload.state);
-    row.appendChild(buildButtonsRow(queueBtnState));
+    row.appendChild(buildButtonsRow(queueBtnState, _queueRequestHold(payload)));
     if (!sidebar) return row;
     row.appendChild(buildStateRow(payload, data.org, data.repo));
     if (!waitingConditions(payload)) {
