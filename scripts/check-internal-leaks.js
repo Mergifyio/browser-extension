@@ -92,7 +92,7 @@ const MECHANISM_LINE =
 function findLeaks(text, { skipLine = () => false, exempt = new Set() } = {}) {
     const leaks = [];
     text.split("\n").forEach((line, index) => {
-        if (skipLine(line)) {
+        if (skipLine(line, index)) {
             return;
         }
         for (const rule of RULES) {
@@ -124,12 +124,15 @@ function scanPullRequest(title, body) {
     ];
 }
 
-function scanFile(path) {
-    // A symbolic link's target is tracked on its own; a deleted file has no text.
-    if (!fs.lstatSync(path, { throwIfNoEntry: false })?.isFile()) {
-        return [];
-    }
-    const content = fs.readFileSync(path);
+// `mergify stack push` makes the first line the pull request's title, where
+// no keyword line stays, and the rest its description.
+function scanCommitMessage(message) {
+    return findLeaks(message, {
+        skipLine: (line, index) => index > 0 && MECHANISM_LINE.test(line),
+    }).map((leak) => ({ ...leak, where: `message:${leak.line}` }));
+}
+
+function scanContent(path, content) {
     if (content.includes(0)) {
         return [];
     }
@@ -138,10 +141,71 @@ function scanFile(path) {
     }).map((leak) => ({ ...leak, where: `${path}:${leak.line}` }));
 }
 
+function scanFile(path) {
+    // A symbolic link's target is tracked on its own; a deleted file has no text.
+    if (!fs.lstatSync(path, { throwIfNoEntry: false })?.isFile()) {
+        return [];
+    }
+    return scanContent(path, fs.readFileSync(path));
+}
+
+function git(args) {
+    // A recorded page already weighs half of the default 1 MiB buffer.
+    return execFileSync("git", args, { maxBuffer: 256 * 1024 * 1024 });
+}
+
 function trackedFiles() {
-    return execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" })
-        .split("\0")
+    return git(["ls-files", "-z"]).toString("utf8").split("\0").filter(Boolean);
+}
+
+// Regular files only, as `scanFile` reads them: a deleted file, a symbolic
+// link or a submodule has no text of its own.
+const REGULAR_FILE_MODES = new Set(["100644", "100755"]);
+
+function changedFiles(commit) {
+    // Against the first parent, so a merge's own conflict resolution counts.
+    const fields = git([
+        "diff-tree",
+        "-r",
+        "-z",
+        "--no-commit-id",
+        "--no-renames",
+        "--root",
+        "--diff-merges=first-parent",
+        commit,
+    ])
+        .toString("utf8")
+        .split("\0");
+    const files = [];
+    // `:<old mode> <new mode> <old blob> <new blob> <status>`, then the path.
+    for (let index = 0; index + 1 < fields.length; index += 2) {
+        const [, mode, , blob] = fields[index].slice(1).split(" ");
+        if (REGULAR_FILE_MODES.has(mode)) {
+            files.push({ path: fields[index + 1], blob });
+        }
+    }
+    return files;
+}
+
+// Each commit as GitHub would serve it: its message, and the files it adds or
+// changes as it holds them, since a later commit's fix leaves it reachable.
+function scanCommits(revisions) {
+    const commits = git(["rev-list", "--reverse", ...revisions])
+        .toString("utf8")
+        .split("\n")
         .filter(Boolean);
+    const leaks = commits.flatMap((commit) => {
+        const short = commit.slice(0, 12);
+        const object = git(["cat-file", "commit", commit]).toString("utf8");
+        const message = object.slice(object.indexOf("\n\n") + 2);
+        return [
+            ...scanCommitMessage(message),
+            ...changedFiles(commit).flatMap(({ path, blob }) =>
+                scanContent(path, git(["cat-file", "blob", blob])),
+            ),
+        ].map((leak) => ({ ...leak, where: `${short} ${leak.where}` }));
+    });
+    return { commits: commits.length, leaks };
 }
 
 function main(argv) {
@@ -154,6 +218,10 @@ function main(argv) {
         );
         scope =
             "The pull request's title and description become the commit message on main.";
+    } else if (argv[0] === "--commits") {
+        const scan = scanCommits(argv.slice(1));
+        leaks = scan.leaks;
+        scope = `Scanned the message and the changed files of ${scan.commits} commit(s).`;
     } else {
         const files = trackedFiles();
         leaks = files.flatMap(scanFile);
@@ -183,4 +251,10 @@ if (require.main === module) {
     process.exit(main(process.argv.slice(2)));
 }
 
-module.exports = { findLeaks, scanFile, scanPullRequest };
+module.exports = {
+    findLeaks,
+    scanCommitMessage,
+    scanCommits,
+    scanFile,
+    scanPullRequest,
+};

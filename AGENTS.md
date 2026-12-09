@@ -47,3 +47,10 @@ reference takes (a ticket's id, a private repository, a Python path, an
 internal hostname), and CI runs it on the files and on the pull request's
 title and description. A private function's name reads like any other word,
 so a clean run does not prove the text is clean.
+
+`scripts/pre-push`, once installed as `DEVELOPMENT.md` says, runs the same
+scan on the commits a push sends, their messages and the files they change,
+so a reference stops before it reaches GitHub, where a force-push leaves the
+old commit reachable by its SHA. The hook is local: `--no-verify` skips it
+and an outside contributor's clone does not have it, so the CI job is what
+enforces the rule.

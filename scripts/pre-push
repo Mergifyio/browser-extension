@@ -1,0 +1,26 @@
+#!/bin/sh
+# Git's pre-push hook, installed as DEVELOPMENT.md says: refuses a push whose
+# commits name what Mergify keeps private. Only the commits no remote holds
+# yet are scanned, so what is already published never holds a push.
+
+revisions=""
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+    # A deleted ref sends no commit.
+    case "$local_sha" in
+        *[!0]*) ;;
+        *) continue ;;
+    esac
+    revisions="$revisions $local_sha"
+    # The remote's tip bounds a ref no remote-tracking ref follows, such as
+    # the notes `mergify stack push` sends beside the branches.
+    if git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+        revisions="$revisions ^$remote_sha"
+    fi
+done
+
+if [ -z "$revisions" ]; then
+    exit 0
+fi
+
+# shellcheck disable=SC2086 # one revision per word
+exec node "$(dirname "$0")/check-internal-leaks.js" --commits $revisions --not --remotes
