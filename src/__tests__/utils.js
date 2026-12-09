@@ -63,7 +63,7 @@ const renderedCommand = (command, lead = "") =>
 
 // The report the engine rewrites a cancelled queue request into, on a
 // repository without the queue's checkbox controls, as GitHub renders it: 85
-// characters naming the command, no payload, and never a 👍 (MRGFY-13536).
+// characters naming the command, no payload, and never a 👍.
 const CANCELLED_REPORT_HTML = `<h3 dir="auto">🛑 Queue command cancelled</h3>
 <p dir="auto"><strong>Hint</strong></p>
 <p dir="auto">To request it again, post a <code class="notranslate">@mergifyio queue</code> comment.</p>`;

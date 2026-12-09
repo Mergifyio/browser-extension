@@ -220,7 +220,7 @@ async function _tryInject() {
         scheduleQueueStatePoll();
     }
 
-    // Subscribe to engine-authoritative merge-queue payloads (PR #32922).
+    // Subscribe to engine-authoritative merge-queue payloads.
     // When a status comment with a payload exists, mqPayload emits payload
     // states and we re-render every row in the rich shape; when none exists,
     // it emits fallback states that pass through to the legacy patch path.

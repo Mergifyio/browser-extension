@@ -406,16 +406,16 @@ async function _fetchCheckStates(data) {
     }
 }
 
-// What may come before the trigger: the engine's COMMAND_MATCHER allows
-// whitespace, and strip_invisible_characters removes control characters and
-// format characters such as a zero-width space or a word joiner first.
-// What the engine strips from a comment before matching a command
-// (strip_invisible_characters): control characters but tab and line breaks,
-// and format characters such as a zero-width space or a word joiner.
+// What may come before the trigger: the engine allows whitespace, after
+// removing control characters and format characters such as a zero-width
+// space or a word joiner.
+// What the engine strips from a comment before matching a command: control
+// characters but tab and line breaks, and format characters such as a
+// zero-width space or a word joiner.
 const INVISIBLE_CHARACTERS =
     /(?![\t\n\r])\p{Cc}|[\u00ad\u0600-\u0605\u061c\u06dd\u070f\u08e2\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u206f\ufeff\ufff9-\ufffb]/gu;
-// The engine's COMMAND_MATCHER: the trigger as a mention or as the URL of
-// Mergify's account, then the command. `requeue` is a deprecated alias of
+// A command as the engine matches it: the trigger as a mention or as the URL
+// of Mergify's account, then the command. `requeue` is a deprecated alias of
 // `queue`.
 const QUEUE_COMMAND_REGEX =
     /^\s*(?:@|https:\/\/github\.com\/)mergify(?:io)? (dequeue|requeue|queue)\b/i;
@@ -437,8 +437,8 @@ function _leadingNode(node) {
 }
 
 // The command a comment body opens with, "queue" or "dequeue", else null. The
-// engine runs one only when the comment's markdown starts with the trigger
-// (its COMMAND_MATCHER): never named mid-sentence, as Mergify's own reports
+// engine runs one only when the comment's markdown starts with the trigger:
+// never named mid-sentence, as Mergify's own reports
 // and people asking about it do ("post a `@mergifyio queue` comment"), nor
 // inside a quote, a list, a heading or a code span, whose markers the
 // rendered text no longer shows. So the body must open on a paragraph whose

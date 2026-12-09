@@ -23,7 +23,7 @@ const PAYLOAD_STATES = new Set([
     "dequeued",
 ]);
 
-// Mirrors engine's MERGIFY_COMMENT_PAYLOAD_REGEX (see hidden_payload.py).
+// The payload block, matched as the engine matches it.
 // The `m` flag lets `^` anchor at the start of any line, so the marker
 // block matches even when wrapped inside `<!--- ... -->`.
 const MARKER_REGEX =

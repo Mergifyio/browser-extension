@@ -1442,7 +1442,7 @@ describe("rich row while the queue request waits", () => {
         });
     });
 
-    test("re-rendering an unchanged waiting row touches nothing (freeze #34031)", async () => {
+    test("re-rendering an unchanged waiting row touches nothing", async () => {
         await jest.isolateModulesAsync(async () => {
             withPayload(WAITING_PAYLOAD);
             const queue = require("../queue");
@@ -1820,8 +1820,8 @@ describe("queue states in the merge-box row", () => {
         }
     });
 
-    // One payload per in-queue state, with the optional fields proposed in
-    // Mergifyio/monorepo#46755 (fixtures/queue_states.json).
+    // One payload per in-queue state, with its optional fields
+    // (fixtures/queue_states.json).
     const QUEUE_STATE_FIXTURES = require("./fixtures/queue_states.json");
     const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -1846,7 +1846,7 @@ describe("queue states in the merge-box row", () => {
         },
     );
 
-    // The engine is dropping `position` from its payload (MRGFY-11284); one
+    // The engine is dropping `position` from its payload; one
     // from an engine that still sends it is ignored rather than drawn.
     test.each(["preparing checks", "waiting for the batches ahead"])(
         "a position in the payload is not drawn: %s",

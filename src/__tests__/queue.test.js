@@ -632,7 +632,7 @@ describe("buildMergifyRow dispatcher", () => {
     });
 });
 
-describe("updateMergifyRow rich-row idempotency (freeze regression #34031)", () => {
+describe("updateMergifyRow rich-row idempotency (page freeze regression)", () => {
     beforeEach(() => {
         window.history.replaceState({}, "", "/acme/widget/pull/42");
         document.body.innerHTML = "";

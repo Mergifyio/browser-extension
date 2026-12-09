@@ -4,7 +4,7 @@
 //
 // The engine writes them as data in the check's summary: an empty
 // <span itemprop="mergify.v1.<base64url JSON>">, the status report's
-// MergeQueueStatePayload with the whole evaluated tree in
+// payload with the whole evaluated tree in
 // required_conditions. GitHub keeps that attribute byte for byte and the span
 // takes no room, no focus and no place in the accessibility tree. Nothing here
 // reads the summary's text.

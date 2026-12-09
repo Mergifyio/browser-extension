@@ -69,6 +69,8 @@ release jobs read the same file.
 - `npm test` - Run tests
 - `npm run lint` - Check code style
 - `npm run format` - Format code
+- `npm run check:internal-leaks` - Check no tracked file names what Mergify
+  keeps private (see `AGENTS.md`)
 
 ### Make Targets
 
