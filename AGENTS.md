@@ -54,3 +54,27 @@ so a reference stops before it reaches GitHub, where a force-push leaves the
 old commit reachable by its SHA. The hook is local: `--no-verify` skips it
 and an outside contributor's clone does not have it, so the CI job is what
 enforces the rule.
+
+## Screenshot what a change draws
+
+When your change alters what the extension draws on a GitHub page, post
+before-and-after screenshots of it on its pull request without waiting to be
+asked: right after the push that opens the pull request, and again after a
+later push that changes what it draws. A reviewer then sees the change without
+loading the extension. A change that draws nothing different (a refactor, a
+test, the build) gets none.
+
+The screenshots show the scenarios in `src/__tests__/fixtures/scenarios/`:
+when none shows a state the change draws, add it in the same pull request, as
+the `github-dom-testing` skill says. The internal
+`capture-browser-extension-screenshots` skill renders them, and the internal
+`pull-request-screenshots` skill posts them and keeps one screenshot comment
+on the pull request, the latest, at the bottom. An image shows nothing but
+what the extension draws: no account, organization, repository or pull
+request title of the page it is drawn on.
+
+When no screenshot can be made, post a comment saying why through the same
+posting skill, which replaces the earlier screenshot comments. An agent without
+these skills, an outside contributor's for one, says in a comment that no
+screenshot is coming. A screenshot is asked for when possible, never a merge
+gate.
