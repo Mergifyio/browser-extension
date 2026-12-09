@@ -5,14 +5,14 @@
 // count line come from the same reading, so the two cannot disagree.
 //
 // It speaks the dashboard's language for the same trees (the condition
-// builder and the PR simulator, dashboard/src/modules/common/condition-tree):
+// builder and the PR simulator):
 // an operator pill with a passing/total count, a guide rail per level, and the
 // human wording of its condition chips ("Targets main", "Labeled x").
 
 import { conditionMark } from "./queueConditions.js";
 
-// generic_evaluator.GenericRulesEvaluator.FIXED_ATTRIBUTES: what the author
-// cannot change on this pull request.
+// The attributes the engine holds fixed: what the author cannot change on
+// this pull request.
 const FIXED_ATTRIBUTES = new Set(["head", "author"]);
 
 // Leaves shown in a group before "Show N more".
@@ -44,7 +44,7 @@ export function isOutOfReach(node) {
     return false;
 }
 
-// Same-operator nesting flattened, as the engine's `simplified()`.
+// Same-operator nesting flattened, as the engine simplifies a tree.
 function _flattened(node) {
     if (node.op === "leaf" || node.op === "not") {
         return node.op === "not"

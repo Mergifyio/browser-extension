@@ -1,0 +1,46 @@
+name: Internal leaks
+
+# The squash commit takes the title and body, so editing either reruns this.
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - edited
+    branches:
+      - main
+      - devs/**
+
+permissions:
+  contents: read
+
+concurrency:
+  # yamllint disable-line rule:line-length
+  group: "${{ github.workflow }}-${{ github.head_ref || github.run_id }}"
+  cancel-in-progress: true
+
+jobs:
+  internal-leaks:
+    timeout-minutes: 5
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      # Plain Node: no dependency to install.
+      - name: Check the files
+        run: node scripts/check-internal-leaks.js
+
+      # Bots quote third-party release notes, which can name a Python file.
+      - name: Check the title and description
+        if: github.event.pull_request.user.type != 'Bot'
+        env:
+          PULL_REQUEST_TITLE: ${{ github.event.pull_request.title }}
+          PULL_REQUEST_BODY: ${{ github.event.pull_request.body }}
+        run: node scripts/check-internal-leaks.js --pull-request

@@ -7,7 +7,13 @@
     },
     "files": {
         "ignoreUnknown": false,
-        "includes": ["src/**/*.js", "src/**/*.json", "*.json", "jest.config.js"]
+        "includes": [
+            "src/**/*.js",
+            "src/**/*.json",
+            "scripts/**/*.js",
+            "*.json",
+            "jest.config.js"
+        ]
     },
     "formatter": {
         "enabled": true,

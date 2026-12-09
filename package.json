@@ -4,6 +4,7 @@
         "lint": "biome check",
         "format": "biome check --write",
         "test": "jest",
+        "check:internal-leaks": "node scripts/check-internal-leaks.js",
         "start": "npm run dev",
         "dev": "npm run dev:build && npm run dev:watch",
         "dev:build": "make dev-build",

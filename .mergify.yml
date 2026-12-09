@@ -9,6 +9,7 @@ shared:
     merge_method: squash
   CheckRuns: &CheckRuns
     - check-success=ci-gate
+    - check-success=internal-leaks
   # Renovate opens the version updates (renovate.json). dependabot[bot] stays
   # for the security updates GitHub opens when the repository settings turn
   # them on, which need no dependabot.yml.

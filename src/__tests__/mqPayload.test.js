@@ -126,12 +126,12 @@ describe("parsePayload", () => {
 });
 
 // The v2 block as the engine writes it at the top of a carded comment
-// (Mergifyio/monorepo, 2026-12): one line, `<`, `>` and `&` escaped.
+// (2026-12): one line, `<`, `>` and `&` escaped.
 const report = (fields = {}) => ({
     schema: REPORT_SCHEMA,
     kind: "merge_queue.status",
-    pull_request: { repository: "Mergifyio/monorepo", number: 59353 },
-    heading: "Left the queue · `root-linter / docs-links` fails",
+    pull_request: { repository: "acme/widget", number: 42 },
+    heading: "Left the queue · `ci / lint` fails",
     state: "dequeued",
     queue_rule_name: "default",
     queued_at: "2026-12-01T12:20:30.664392+00:00",
@@ -142,7 +142,7 @@ const report = (fields = {}) => ({
     dequeue_reason: {
         code: "CHECKS_FAILED",
         label: "checks failed",
-        checks: ["root-linter / docs-links"],
+        checks: ["ci / lint"],
         checks_count: 1,
     },
     links: { dashboard: "https://dashboard.mergify.com/" },
@@ -214,7 +214,7 @@ describe("parsePayload — the status card's v2 block", () => {
         expect(out.schema).toBe(REPORT_SCHEMA);
         expect(out.required_conditions).toEqual(trees);
         expect(out.dequeue_reason.conditions).toEqual(trees);
-        expect(out.dequeue_reason.checks).toEqual(["root-linter / docs-links"]);
+        expect(out.dequeue_reason.checks).toEqual(["ci / lint"]);
     });
 });
 
