@@ -1,0 +1,6 @@
+Revision history for #1085:
+
+rev 2 (content) 2026-12-09 08:17 UTC — Refused stack member row names the stack, the command restrictions refusing the requester, and who can unblock it
+rev 1 (initial) 2026-12-09 08:17 UTC
+
+<!-- mergify-revision-data: {"schema_version":1,"pull_number":1085,"entries":[{"number":1,"change_type":"initial","old_sha":null,"new_sha":"c4fc272ff8e1ed5bd9b061aff679af683ae7cef8","timestamp_iso":"2026-12-09T08:17:27Z","reason":"","replay_sha":null,"compare_url":null},{"number":2,"change_type":"content","old_sha":"c4fc272ff8e1ed5bd9b061aff679af683ae7cef8","new_sha":"d7ed3054daa16d282727cba3ece8d9594d559fe0","timestamp_iso":"2026-12-09T08:17:27Z","reason":"Refused stack member row names the stack, the command restrictions refusing the requester, and who can unblock it","replay_sha":null,"compare_url":"https://github.com/Mergifyio/browser-extension/compare/c4fc272ff8e1ed5bd9b061aff679af683ae7cef8...d7ed3054daa16d282727cba3ece8d9594d559fe0"}]} -->
