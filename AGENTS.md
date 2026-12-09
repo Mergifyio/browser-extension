@@ -1,0 +1,49 @@
+# Mergify browser extension
+
+[DEVELOPMENT.md](DEVELOPMENT.md) covers the build and the tests, and the
+`github-dom-testing` skill (`.agents/skills/`) where a new test goes.
+
+## This repository is public
+
+Everything written here is published: the code and its comments, the test
+fixtures, branch names, commit messages, and each pull request's title,
+description and comments. The merge queue squashes a pull request with its
+title and description as the commit message on `main`.
+
+Write what the change does for the code in front of the reader. Why it was
+decided, and anything else internal, stays on the Linear ticket. Published
+text names none of:
+
+- **Mergify's private and internal repositories**: links into them, their
+  pull requests (`monorepo#…`), commits, paths, functions, classes and
+  constants. Say what the engine does that the extension relies on ("the
+  engine strips invisible characters before it matches a command"), never
+  where it does it. `gh repo view Mergifyio/<name> --json visibility` tells
+  whether a repository is public.
+- **Linear**: a ticket's id or title, a link into the workspace.
+- **Customers**: names, organizations, repositories, incidents, support
+  ticket or thread ids.
+- **Infrastructure and operations**: hostnames, internal URLs, dashboards,
+  costs, on-call details.
+- **What is not announced**: unreleased features, the roadmap, pricing.
+- **Employees**, beyond their public GitHub handle.
+
+Three lines of a commit message are mechanisms and stay, each bare on its own
+line with no sentence about it: the closing keyword with the ticket's id
+(`Fixes MRGFY-…`), a `Depends-On: <pull request URL>` header, and the
+`Co-Authored-By:` trailer. The ticket's id goes nowhere else but the branch
+name, which is named for the change, never after the ticket's title.
+
+A test fixture records what the page showed: the sandbox repository's
+description and the synthetic pull request's title and body included, so
+they carry no ticket id either.
+
+A reference already published on someone else's pull request is fixed after
+asking its author: an amend's stack note and the revision history would
+describe it again.
+
+`npm run check:internal-leaks` scans every tracked file for the patterns a
+reference takes (a ticket's id, a private repository, a Python path, an
+internal hostname), and CI runs it on the files and on the pull request's
+title and description. A private function's name reads like any other word,
+so a clean run does not prove the text is clean.
