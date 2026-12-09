@@ -95,3 +95,15 @@ are organized into DOM-era directories and
 `src/__tests__/githubDomContract.test.js` runs the extension's detectors
 against every recorded era — see `src/__tests__/fixtures/README.md` for the
 layout, the manifest format, and how a new era gets recorded.
+
+## Pre-push hook
+
+Run this once per clone, with Git 2.54 or later, and a push stops on a
+commit whose message or changed files name what Mergify keeps private (see
+`AGENTS.md`); a branch that predates the script pushes as before. The hook
+lives in Git's configuration rather than the hooks directory, so the ones
+`mergify stack setup` installs there keep running:
+
+```bash
+git config hook.internal-leaks.event pre-push && git config hook.internal-leaks.command 'test ! -x scripts/pre-push || scripts/pre-push'
+```
