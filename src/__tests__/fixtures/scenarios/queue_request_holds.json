@@ -1,5 +1,5 @@
 {
-    "description": "A queue request Mergify holds out of the merge queue: the pull request asked to be queued, but something besides its queue conditions, which all match, keeps it out. Each hold is shown on the Overview page's summary card, its payload in the status comment and in the Mergify Merge Queue check, and the rest of the stack is also shown in the merge status panel, on the only recording made with it open, which has no status comment: there the hold comes from the check alone.",
+    "description": "A queue request Mergify holds out of the merge queue: the pull request asked to be queued, but something besides its queue conditions, which all match, keeps it out. Each hold is shown on the Overview page's summary card, its payload in the status comment and in the Mergify Merge Queue check, and the rest of the stack is also shown in the merge status panel, on a page with no status comment: there the hold comes from the check alone.",
     "payload": {
         "version": 1,
         "state": "waiting",
@@ -137,7 +137,7 @@
         {
             "name": "the rest of the stack, in the merge status panel",
             "page": {
-                "era": "github_dom_2026_07",
+                "era": "github_dom_2026_11",
                 "file": "github_pr_opened_overview"
             },
             "row": "sidebar",

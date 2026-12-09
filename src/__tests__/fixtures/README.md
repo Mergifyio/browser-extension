@@ -21,7 +21,7 @@ fixtures/
     manifest.json
     github_pr_opened.html
     ...
-  github_dom_2026_11/                # github.com DOM of 2026-11-25: Overview editor's renamed telemetry tag (+ cancelled-request pages 2026-11-26)
+  github_dom_2026_11/                # github.com DOM of 2026-11-25: Overview editor's renamed telemetry tag (+ cancelled-request pages 2026-11-26, merge status panel 2026-12-09)
     manifest.json
     ...
   scenarios/                         # page states screenshots of the extension show
