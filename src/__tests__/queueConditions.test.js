@@ -2283,3 +2283,393 @@ describe("a re-run check", () => {
         ).toBe("waiting");
     });
 });
+
+describe("a queue request held out of the queue", () => {
+    // Each hold as the engine writes it in the payload, under the title its
+    // check carries, and the row the page of pull request #42 draws for it.
+    const HOLDS = [
+        {
+            name: "the rest of the stack, under a request raised above",
+            checkTitle: "Waiting for the rest of the stack",
+            hold: {
+                kind: "rest_of_stack",
+                requested_pull_request: 44,
+                not_ready_members: [43],
+            },
+            title: "Waiting for the rest of the stack",
+            summary:
+                "the queue request on #44 brings the stack up to it into the queue together · #43 does not meet its queue conditions yet",
+        },
+        {
+            name: "the rest of the stack, under its own request",
+            checkTitle: "Waiting for the rest of the stack",
+            hold: {
+                kind: "rest_of_stack",
+                requested_pull_request: 42,
+                not_ready_members: [40, 41],
+            },
+            title: "Waiting for the rest of the stack",
+            summary:
+                "its queue request brings the stack below it into the queue with it · #40, #41 do not meet their queue conditions yet",
+        },
+        {
+            name: "a member below that nothing will queue",
+            checkTitle: "Waiting for #41 to be queued",
+            hold: { kind: "refused_stack_members", refused_members: [41] },
+            conditions: [rule("label = a")],
+            title: "Waiting for #41, below in the stack, to be queued",
+            summary:
+                "the command restrictions on #41 refuse whoever queued this pull request, so #41 was not queued with it · someone allowed has to queue #41",
+        },
+        {
+            name: "members below that nothing will queue",
+            checkTitle: "Waiting for #39, #41 to be queued",
+            hold: {
+                kind: "refused_stack_members",
+                refused_members: [39, 41],
+            },
+            conditions: [rule("label = a")],
+            title: "Waiting for #39 and #41, below in the stack, to be queued",
+            summary:
+                "the command restrictions on #39 and #41 refuse whoever queued this pull request, so #39 and #41 were not queued with it · someone allowed has to queue #39 and #41",
+        },
+        {
+            name: "GitHub refusing its commit",
+            checkTitle: "Waiting to try again a commit GitHub refuses to merge",
+            hold: {
+                kind: "merge_refusals",
+                next_try_at: "2026-12-08T14:30:00+00:00",
+            },
+            title: "Waiting to try the merge again",
+            summary: "GitHub refused to merge this commit · next try at {T}",
+        },
+        {
+            name: "Mergify's update of its head",
+            checkTitle: "Waiting for the updated pull request to be evaluated",
+            hold: { kind: "updated_head" },
+            // The conditions it read were the replaced head's.
+            conditions: null,
+            title: "Waiting for the updated pull request to be evaluated",
+            summary:
+                "Mergify updated its branch · its queue conditions are read again on the new commit",
+        },
+    ];
+    const CASES = HOLDS.map((h) => [h.name, h]);
+
+    const WAITING_PAYLOAD = {
+        version: 1,
+        state: "waiting",
+        queue_rule_name: null,
+        queued_at: null,
+        estimated_time_of_merge: null,
+        speculative_check_pr: null,
+        required_conditions: [],
+    };
+
+    // The check of a held request: its hold's title, then its queue entry
+    // conditions and its hold in the span.
+    function heldCheckPage({
+        checkTitle,
+        hold,
+        conditions = [rule("✓label = a")],
+    }) {
+        const payload = {
+            ...WAITING_PAYLOAD,
+            required_conditions: conditions
+                ? entry(conditions).map(payloadNode)
+                : [],
+            queue_request_hold: hold,
+        };
+        return `<h2>${checkTitle}</h2><div class="markdown-body"><p dir="auto">Summary.</p><p dir="auto"><span itemprop="mergify.v1.${encode(payload)}"></span></p></div>`;
+    }
+
+    let current = null;
+
+    beforeEach(() => {
+        window.history.replaceState({}, "", "/acme/widget/pull/42");
+        document.body.innerHTML = "";
+        current = null;
+        resetQueueState();
+    });
+
+    afterEach(() => {
+        resetQueueState();
+        jest.restoreAllMocks();
+        jest.dontMock("../mqPayload");
+    });
+
+    async function withQueue(run) {
+        await jest.isolateModulesAsync(async () => {
+            jest.doMock("../mqPayload", () => ({
+                ...jest.requireActual("../mqPayload"),
+                getCurrent: () =>
+                    current
+                        ? { source: "payload", payload: current }
+                        : { source: "fallback" },
+                getPayloadCommentId: () => null,
+            }));
+            await run(require("../queue"));
+        });
+    }
+
+    // The merge box with Mergify's row, and the merge-status sidebar's row.
+    async function drawPage(queue, page) {
+        const box = mergeBox();
+        mockCheckRun(page);
+        await queue.fetchQueueState();
+        box.appendChild(queue.buildMergifyRow("default"));
+        document.body.appendChild(queue.buildMergifyRow("sidebar"));
+        queue.updateAllMergifyRows();
+    }
+
+    function commentForm() {
+        document.body.insertAdjacentHTML(
+            "beforeend",
+            '<textarea id="new_comment_field"></textarea><div id="partial-new-comment-form-actions"><button type="button">Comment</button></div>',
+        );
+    }
+
+    const look = (section) => ({
+        state: section.getAttribute("data-mergify-conditions-section"),
+        title: section.querySelector("h3").textContent,
+        summary: section.querySelector("[data-mergify-conditions-summary]")
+            .textContent,
+        circle: section.querySelector(".fgColor-onEmphasis").className,
+        icon: section
+            .querySelector(".fgColor-onEmphasis svg")
+            .getAttribute("class"),
+        foldable: Boolean(
+            section.querySelector("[data-mergify-conditions-toggle]"),
+        ),
+    });
+
+    const expectedLook = (h) => {
+        const { clockTime } = require("../queueDetail");
+        return {
+            state: "held",
+            title: h.title,
+            // The next try in the reader's time zone.
+            summary: h.summary.replace(
+                "{T}",
+                clockTime("2026-12-08T14:30:00+00:00"),
+            ),
+            // A request, not a pull request in the queue: the conditions'
+            // neutral wait, never the queue's yellow.
+            circle: "bgColor-neutral-emphasis fgColor-onEmphasis",
+            icon: "octicon octicon-clock",
+            foldable: false,
+        };
+    };
+
+    const queueButton = (variant) =>
+        document.querySelector(
+            `[data-mergify-merge-box-row="${variant}"] [data-mergify-queue-btn]`,
+        );
+
+    // Every word the page shows, and every tooltip.
+    const pageWords = () =>
+        [
+            document.body.textContent,
+            ...Array.from(document.querySelectorAll("[title]"), (el) =>
+                el.getAttribute("title"),
+            ),
+        ].join("\n");
+
+    test.each(CASES)("the check of %s reads as its hold", (_name, h) => {
+        expect(parseQueueConditionsPage(heldCheckPage(h), RUN_URL)).toEqual({
+            met: false,
+            entry: null,
+            runUrl: RUN_URL,
+            hold: expect.objectContaining({ kind: h.hold.kind }),
+        });
+    });
+
+    test.each(CASES)(
+        "held by %s, from the status comment",
+        async (_name, h) => {
+            await withQueue(async (queue) => {
+                current = { ...WAITING_PAYLOAD, queue_request_hold: h.hold };
+                await drawPage(queue, heldCheckPage(h));
+
+                expect(look(conditionsSection())).toEqual(expectedLook(h));
+                expect(pageWords()).not.toMatch(/\benters\b|conditions match/i);
+            });
+        },
+    );
+
+    test.each(CASES)("held by %s, from the check alone", async (_name, h) => {
+        await withQueue(async (queue) => {
+            await drawPage(queue, heldCheckPage(h));
+
+            expect(look(conditionsSection())).toEqual(expectedLook(h));
+            // The hold says a request stands: cancel it, never add another.
+            expect(
+                queueButton("default").getAttribute("data-mergify-queue-btn"),
+            ).toBe("requested");
+            expect(pageWords()).not.toMatch(/\benters\b|conditions match/i);
+            expect(pageWords()).not.toContain("Add to merge queue");
+        });
+    });
+
+    test("the sidebar reads requested, and what holds the request", async () => {
+        await withQueue(async (queue) => {
+            current = { ...WAITING_PAYLOAD, queue_request_hold: HOLDS[0].hold };
+            await drawPage(queue, heldCheckPage(HOLDS[0]));
+
+            const sidebar = document.querySelector(
+                '[data-mergify-merge-box-row="sidebar"]',
+            );
+            expect(
+                sidebar
+                    .querySelector("[data-mergify-state-pill]")
+                    .textContent.trim(),
+            ).toBe("Requested");
+            expect(
+                sidebar.querySelector("[data-mergify-eta]").textContent,
+            ).toBe("waiting for the rest of the stack");
+        });
+    });
+
+    test.each([
+        ["from the status comment", true],
+        ["from the check alone", false],
+    ])(
+        "on a stack member held by a request raised above, the cancel button cancels it for the stack, %s",
+        async (_label, fromComment) => {
+            await withQueue(async (queue) => {
+                if (fromComment)
+                    current = {
+                        ...WAITING_PAYLOAD,
+                        queue_request_hold: HOLDS[0].hold,
+                    };
+                await drawPage(queue, heldCheckPage(HOLDS[0]));
+                commentForm();
+
+                for (const variant of ["default", "sidebar"]) {
+                    const button = queueButton(variant);
+                    expect(button.textContent).toBe(
+                        "Cancel queue request for the stack",
+                    );
+                    expect(button.title).toBe(
+                        "Cancel the queue request raised on #44, for the whole stack up to #44",
+                    );
+                }
+                queueButton("default").onclick();
+                expect(document.querySelector("#new_comment_field").value).toBe(
+                    "@mergifyio dequeue",
+                );
+            });
+        },
+    );
+
+    test.each(CASES.slice(1))(
+        "held by %s, the cancel button cancels its own request",
+        async (_name, h) => {
+            await withQueue(async (queue) => {
+                current = { ...WAITING_PAYLOAD, queue_request_hold: h.hold };
+                await drawPage(queue, heldCheckPage(h));
+
+                const button = queueButton("default");
+                expect(button.textContent).toBe("Cancel queue request");
+                expect(button.title).toBe(
+                    "Cancel the pull request's queue request",
+                );
+            });
+        },
+    );
+
+    // What an engine that predates the hold writes, a hold this release does
+    // not know, and one of a known kind missing what it carries.
+    test.each([
+        ["no hold", undefined],
+        ["a hold of an unknown kind", { kind: "held_by_the_moon" }],
+        ["a malformed hold", { kind: "rest_of_stack" }],
+    ])("a payload with %s draws as it does today", async (_label, hold) => {
+        await withQueue(async (queue) => {
+            current = { ...WAITING_PAYLOAD, queue_request_hold: hold };
+            // The check carries the same hold, under the conditions' title.
+            const page = heldCheckPage({
+                checkTitle: WAITING_TITLE,
+                hold,
+                conditions: [rule("label = a")],
+            });
+            await drawPage(queue, page);
+
+            expect(parseQueueConditionsPage(page, RUN_URL)).not.toHaveProperty(
+                "hold",
+            );
+            expect(
+                conditionsSection().getAttribute(
+                    "data-mergify-conditions-section",
+                ),
+            ).toBe("waiting");
+            expect(
+                document.querySelector(
+                    '[data-mergify-merge-box-row="sidebar"] [data-mergify-eta]',
+                ).textContent,
+            ).toBe("queue conditions not met");
+            const button = queueButton("default");
+            expect(button.textContent).toBe("Cancel queue request");
+            expect(button.title).toBe(
+                "The pull request enters the merge queue once its queue conditions match: cancel the request",
+            );
+        });
+    });
+
+    test("an unknown hold under a title of its own draws no row, as today", async () => {
+        await withQueue(async (queue) => {
+            const hold = { kind: "held_by_the_moon" };
+            current = { ...WAITING_PAYLOAD, queue_request_hold: hold };
+            await drawPage(
+                queue,
+                heldCheckPage({ checkTitle: "Waiting for the moon", hold }),
+            );
+
+            expect(conditionsSection()).toBeNull();
+            expect(
+                document.querySelector(
+                    '[data-mergify-merge-box-row="sidebar"] [data-mergify-eta]',
+                ).textContent,
+            ).toBe("enters the queue once its conditions match");
+        });
+    });
+
+    test("the row goes once neither the status comment nor the check names the hold", async () => {
+        await withQueue(async (queue) => {
+            current = { ...WAITING_PAYLOAD, queue_request_hold: HOLDS[5].hold };
+            await drawPage(queue, heldCheckPage(HOLDS[5]));
+            const shown = conditionsSection();
+            expect(look(shown).state).toBe("held");
+
+            // The check is rewritten first: the status comment still says it.
+            mockCheckRun("<h2>In merge queue — waiting for batch (1/2)</h2>");
+            await queue.fetchQueueState();
+            queue.updateAllMergifyRows();
+            expect(conditionsSection()).toBe(shown);
+
+            // Then the status comment: the request stands, held by nothing.
+            current = { ...WAITING_PAYLOAD };
+            queue.updateAllMergifyRows();
+            expect(conditionsSection()).toBeNull();
+        });
+    });
+
+    test("a click on a ready pull request then held stops joining", async () => {
+        await withQueue(async (queue) => {
+            mergeBox();
+            commentForm();
+            mockCheckRun(
+                checkPage(entry([rule("✓label = a")]), { title: READY_TITLE }),
+            );
+            await queue.fetchQueueState();
+            queue.updateAllMergifyRows();
+            queue.postCommandAndUpdate("queue");
+            expect(look(conditionsSection()).state).toBe("joining");
+
+            current = { ...WAITING_PAYLOAD, queue_request_hold: HOLDS[4].hold };
+            queue.updateAllMergifyRows();
+
+            expect(look(conditionsSection())).toEqual(expectedLook(HOLDS[4]));
+        });
+    });
+});

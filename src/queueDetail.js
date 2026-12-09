@@ -1,7 +1,7 @@
 // What the queue is doing with a queued pull request, beyond the payload's
-// coarse state: the optional fields proposed for the status report's payload
-// (Mergifyio/monorepo#46755). The engine does not write them yet; until it
-// does every reader below returns null and the row draws the state alone.
+// coarse state, and what holds a requested one out of it: the optional fields
+// of the status report's payload. An engine that does not write them gets
+// null from every reader below, and the row draws the state alone.
 //
 // Every field is optional and checked for its type, so a payload from an
 // engine that writes none, some or a malformed one draws as it does today.
@@ -135,6 +135,12 @@ export function clockTime(iso) {
 }
 
 const _prList = (pulls) => pulls.map((n) => `#${n}`).join(", ");
+// "#2", "#2 and #4", "#2, #4 and #6".
+const _prListJoinedWithAnd = (pulls) => {
+    const names = pulls.map((n) => `#${n}`);
+    const last = names.pop();
+    return names.length > 0 ? `${names.join(", ")} and ${last}` : last;
+};
 const _forCount = (pulls, one, several) => (pulls.length > 1 ? several : one);
 
 // The title, icon and lines a queued row draws for its step, or null to keep
@@ -308,6 +314,99 @@ export function describeQueueStep(state, detail) {
         };
     }
     return null;
+}
+
+// What holds a requested pull request's queue request out of the queue,
+// besides its queue conditions: the payload's optional `queue_request_hold`,
+// on a pull request in no queue. Null without one, and for a kind or a shape
+// this release does not know, so the payload draws as it did before the
+// engine wrote it.
+export function readQueueRequestHold(payload) {
+    if (payload?.state !== "waiting") return null;
+    const hold = _obj(payload.queue_request_hold);
+    switch (hold.kind) {
+        case "rest_of_stack": {
+            const requested = _int(hold.requested_pull_request);
+            return requested
+                ? {
+                      kind: hold.kind,
+                      requestedPullRequest: requested,
+                      notReadyMembers: _pulls(hold.not_ready_members) ?? [],
+                  }
+                : null;
+        }
+        case "refused_stack_members": {
+            const refused = _pulls(hold.refused_members);
+            return refused
+                ? { kind: hold.kind, refusedMembers: refused }
+                : null;
+        }
+        case "merge_refusals": {
+            const nextTryAt = _time(hold.next_try_at);
+            return nextTryAt ? { kind: hold.kind, nextTryAt } : null;
+        }
+        case "updated_head":
+            return { kind: hold.kind };
+        default:
+            return null;
+    }
+}
+
+// The title and lines the merge-box row draws for a hold readQueueRequestHold
+// returned, on pull request `pull`. They say what keeps the request out, never
+// a step of the queue: the pull request is not in it.
+export function describeQueueRequestHold(hold, pull) {
+    switch (hold.kind) {
+        case "rest_of_stack": {
+            const above = stackRequestAbove(hold, pull);
+            const members = hold.notReadyMembers;
+            const notes = [
+                above
+                    ? `the queue request on #${above} brings the stack up to it into the queue together`
+                    : "its queue request brings the stack below it into the queue with it",
+            ];
+            if (members.length > 0)
+                notes.push(
+                    `${_prList(members)} ${_forCount(members, "does", "do")} not meet ${_forCount(members, "its", "their")} queue conditions yet`,
+                );
+            return { title: "Waiting for the rest of the stack", notes };
+        }
+        case "refused_stack_members": {
+            const members = _prListJoinedWithAnd(hold.refusedMembers);
+            return {
+                title: `Waiting for ${members}, below in the stack, to be queued`,
+                notes: [
+                    `the command restrictions on ${members} refuse whoever queued this pull request, so ${members} ${_forCount(hold.refusedMembers, "was", "were")} not queued with it`,
+                    `someone allowed has to queue ${members}`,
+                ],
+            };
+        }
+        case "merge_refusals":
+            return {
+                title: "Waiting to try the merge again",
+                notes: [
+                    "GitHub refused to merge this commit",
+                    `next try at ${clockTime(hold.nextTryAt)}`,
+                ],
+            };
+        case "updated_head":
+            return {
+                title: "Waiting for the updated pull request to be evaluated",
+                notes: [
+                    "Mergify updated its branch",
+                    "its queue conditions are read again on the new commit",
+                ],
+            };
+    }
+}
+
+// The pull request whose queue request a stack member's request is a copy
+// of, when the hold names one above it: cancelling the request here cancels
+// that one, for the whole stack it covers. Null otherwise.
+export function stackRequestAbove(hold, pull) {
+    return hold?.kind === "rest_of_stack" && hold.requestedPullRequest !== pull
+        ? hold.requestedPullRequest
+        : null;
 }
 
 // The failing checks of a removal, in words: "ci-gate, lint and 3 more".
