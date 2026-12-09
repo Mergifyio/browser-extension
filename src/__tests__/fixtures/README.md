@@ -24,12 +24,15 @@ fixtures/
   github_dom_2026_11/                # github.com DOM of 2026-11-25: Overview editor's renamed telemetry tag (+ cancelled-request pages 2026-11-26)
     manifest.json
     ...
+  scenarios/                         # page states screenshots of the extension show
+    queue_request_holds.json
 ```
 
 Root-level files are fragments or non-PR pages loaded with
 `loadFixture(name)` / `injectFixtureInDOM(name)`. Era directories hold
 sanitized full-page PR captures loaded with
-`injectEraFixtureInDOM(era, page)`.
+`injectEraFixtureInDOM(era, page)`. `scenarios/` is described under
+[Scenarios](#scenarios).
 
 ## Eras
 
@@ -84,3 +87,36 @@ directory here, after which only the manifest's ground truth needs writing.
 When its sanitizer learns a new rule, run it again over every `.html` file
 here, not only the new capture: older captures still carry whatever it used
 to miss.
+
+## Scenarios
+
+A scenario is a state of a pull request page that a screenshot of what the
+extension draws shows: a recorded page of an era, and what github.com answers
+the extension on it. `scenarios/` holds them, one JSON file per set of states;
+`../scenarios.js` lists them and builds each one's answers, and
+`../scenarios.test.js` renders each with the extension, which must draw the
+words the scenario shows and ask github.com for nothing the scenario does not
+answer. A pull request that changes what the extension draws adds the states
+it changes here, in the set they belong to or in a new file, which the test
+enrolls with no test-code changes.
+
+| field | meaning |
+| -- | -- |
+| `description` | the set's: what its states have in common |
+| `payload` | the set's: the queue state payload every scenario of the set starts from |
+| `scenarios[].name` | the state, in words; unique in its set |
+| `scenarios[].page` | `{ "era", "file" }`: the recorded page, a page of that era's manifest, which gives its path and its status comment |
+| `scenarios[].row` | the `data-mergify-merge-box-row` variant the screenshot shows: `default`, the merge box or the Overview page's summary card, or `sidebar`, the merge status panel |
+| `scenarios[].checkTitle` | the title of the Mergify Merge Queue check run |
+| `scenarios[].payload` | the fields the state sets over its set's payload (a shallow merge): the payload the check run's summary carries, and the page's status comment's source too when the manifest names one (`statusCommentId`) |
+| `scenarios[].shows` | words the extension draws for the state in that merge box, in its row or the conditions section above it |
+
+What github.com answers on a scenario's page (`githubAnswers`): the recorded
+page at its path, the pull request's checks page linking the Mergify Merge
+Queue check run, that run under its title with the payload in its summary,
+and, when the page has a status comment, that comment's source with the
+payload. Any other path is a 404, which fails the scenario's test.
+
+Scenarios are public like every fixture: a state names nothing but the sandbox
+page it is recorded on and what Mergify writes about it, never a private
+repository, its commits or its code, nor a ticket.

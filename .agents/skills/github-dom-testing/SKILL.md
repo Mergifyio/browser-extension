@@ -2,24 +2,27 @@
 name: github-dom-testing
 description: >-
   Use when adding or modifying tests in this repo, adding a new GitHub DOM era
-  or an A/B variant fixture, updating an era manifest, or deciding where a new
-  test belongs (mechanism test vs DOM contract). Explains the two-layer test
-  architecture: hand-written mechanism tests and the era-parameterized DOM
-  contract suite over recorded GitHub pages. Triggers on: add a test, new
-  fixture, new era, github_dom_*, manifest.json, githubDomContract, DOM
-  drift, A/B variant, GHES coverage.
+  or an A/B variant fixture, updating an era manifest, adding a page state a
+  screenshot shows, or deciding where a new test belongs (mechanism test, DOM
+  contract or scenario). Explains the three test layers: hand-written
+  mechanism tests, the era-parameterized DOM contract suite over recorded
+  GitHub pages, and the scenarios the extension draws on those pages.
+  Triggers on: add a test, new fixture, new era, github_dom_*, manifest.json,
+  githubDomContract, scenario, screenshot state, DOM drift, A/B variant, GHES
+  coverage.
 ---
 
 # GitHub DOM testing
 
 This extension parses DOM that GitHub serves, and GitHub serves several DOMs
 at once: A/B rollouts on github.com, older generations on GHES. The suite has
-two layers with different jobs — put a new test in the right one.
+three layers with different jobs — put a new test in the right one.
 
 | layer | file(s) | what it pins | DOM source |
 | -- | -- | -- | -- |
 | Mechanism tests | `src/__tests__/mergify.test.js`, `queue.test.js`, `mqPayload.test.js` | one function's logic, edge cases, precedence rules | minimal hand-written HTML snippets |
 | DOM contract | `src/__tests__/githubDomContract.test.js` | every detector derives each era manifest's expectations from real captured pages | sanitized full-page fixtures in `src/__tests__/fixtures/github_dom_*/` |
+| Scenarios | `src/__tests__/scenarios.test.js` | each page state a screenshot of what the extension draws shows: the extension draws its words from the recorded page and what github.com answers on it | era pages plus the states in `src/__tests__/fixtures/scenarios/*.json` |
 
 Reference for the fixture layout and manifest schema:
 `src/__tests__/fixtures/README.md`. Run with `npx jest` (contract only:
@@ -35,6 +38,10 @@ Reference for the fixture layout and manifest schema:
    assertion in `githubDomContract.test.js`. Fill each era's value from what
    the detector actually returns on that era's pages — the contract pins
    expected outcomes per era, not aspirations.
+3. If the behavior changes what the extension draws, add the page states it
+   changes to `src/__tests__/fixtures/scenarios/` (format: the fixtures
+   README's "Scenarios"), each with the words it shows. Run with
+   `npx jest scenarios`.
 
 ## Manifest semantics — pinned gaps
 
