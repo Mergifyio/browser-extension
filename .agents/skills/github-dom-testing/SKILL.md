@@ -50,9 +50,11 @@ reality) or the extension is (fix src, flip the manifest).
 ## Adding a new DOM era
 
 1. Record and sanitize the pages with the internal `record-github-fixtures`
-   skill (Mergifyio/skills) — captures need a logged-in session and MUST be
-   sanitized before landing here; this repo is public. Never hand-edit a
-   fixture's HTML; re-record instead.
+   skill — captures need a logged-in session and MUST be sanitized before
+   landing here; this repo is public. The page records the sandbox
+   repository's description and the pull request's title and body, so write
+   them with no ticket id (AGENTS.md). Never hand-edit a fixture's HTML;
+   re-record instead.
 2. Drop the directory as `src/__tests__/fixtures/github_dom_<suffix>/`
    (github.com date `github_dom_2026_07`, or GHES generation
    `github_dom_ghes_3_16`).

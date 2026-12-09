@@ -644,7 +644,7 @@ describe("findLastMergifyCommand", () => {
             });
         });
 
-        // The engine strips them before matching (strip_invisible_characters).
+        // The engine strips them before matching.
         it.each([
             ["a zero-width space", "​"],
             ["a word joiner", "⁠"],
