@@ -1,0 +1,6 @@
+Revision history for #1087:
+
+rev 2 (rebase) 2026-12-09 13:53 UTC — The footer links the ticket without closing it: the pull request stacked above, which adds the pre-push hook, closes it.
+rev 1 (initial) 2026-12-09 13:53 UTC
+
+<!-- mergify-revision-data: {"schema_version":1,"pull_number":1087,"entries":[{"number":1,"change_type":"initial","old_sha":null,"new_sha":"285dd0441fd9f0e96a7c3aedd652aeb0a9187681","timestamp_iso":"2026-12-09T13:53:07Z","reason":"","replay_sha":null,"compare_url":null},{"number":2,"change_type":"rebase","old_sha":"285dd0441fd9f0e96a7c3aedd652aeb0a9187681","new_sha":"51e4158ceddef0613226159252bb3a4d7787831c","timestamp_iso":"2026-12-09T13:53:07Z","reason":"The footer links the ticket without closing it: the pull request stacked above, which adds the pre-push hook, closes it.","replay_sha":null,"compare_url":"https://github.com/Mergifyio/browser-extension/compare/285dd0441fd9f0e96a7c3aedd652aeb0a9187681...51e4158ceddef0613226159252bb3a4d7787831c"}]} -->
