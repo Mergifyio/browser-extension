@@ -1,0 +1,155 @@
+{
+    "description": "A queue request Mergify holds out of the merge queue: the pull request asked to be queued, but something besides its queue conditions, which all match, keeps it out. Each hold is shown on the Overview page's summary card, its payload in the status comment and in the Mergify Merge Queue check, and the rest of the stack is also shown in the merge status panel, on the only recording made with it open, which has no status comment: there the hold comes from the check alone.",
+    "payload": {
+        "version": 1,
+        "state": "waiting",
+        "queue_rule_name": null,
+        "queued_at": null,
+        "estimated_time_of_merge": null,
+        "speculative_check_pr": null,
+        "required_conditions": [
+            {
+                "description": "any of",
+                "match": true,
+                "subconditions": [
+                    {
+                        "description": "all of",
+                        "match": true,
+                        "subconditions": [
+                            {
+                                "description": "#approved-reviews-by >= 1",
+                                "match": true,
+                                "subconditions": []
+                            },
+                            {
+                                "description": "check-success = ci",
+                                "match": true,
+                                "subconditions": []
+                            }
+                        ]
+                    }
+                ]
+            },
+            { "description": "-closed", "match": true, "subconditions": [] },
+            { "description": "-conflict", "match": true, "subconditions": [] },
+            { "description": "-draft", "match": true, "subconditions": [] }
+        ]
+    },
+    "scenarios": [
+        {
+            "name": "the rest of the stack, under a request raised above",
+            "page": {
+                "era": "github_dom_2026_11",
+                "file": "github_pr_cancelled_request_overview"
+            },
+            "row": "default",
+            "checkTitle": "Waiting for the rest of the stack",
+            "payload": {
+                "queue_request_hold": {
+                    "kind": "rest_of_stack",
+                    "requested_pull_request": 3,
+                    "not_ready_members": [2]
+                }
+            },
+            "shows": [
+                "Waiting for the rest of the stack",
+                "the queue request on #3 brings the stack up to it into the queue together · #2 does not meet its queue conditions yet",
+                "Cancel queue request for the stack"
+            ]
+        },
+        {
+            "name": "a member below that nothing will queue",
+            "page": {
+                "era": "github_dom_2026_11",
+                "file": "github_pr_cancelled_request_overview"
+            },
+            "row": "default",
+            "checkTitle": "Waiting for #2 to be queued",
+            "payload": {
+                "queue_request_hold": {
+                    "kind": "refused_stack_members",
+                    "refused_members": [2]
+                }
+            },
+            "shows": [
+                "Waiting for #2, below in the stack, to be queued",
+                "the command restrictions on #2 refuse whoever queued this pull request, so #2 was not queued with it · someone allowed has to queue #2",
+                "Cancel queue request"
+            ]
+        },
+        {
+            "name": "members below that nothing will queue",
+            "page": {
+                "era": "github_dom_2026_11",
+                "file": "github_pr_cancelled_request_overview"
+            },
+            "row": "default",
+            "checkTitle": "Waiting for #2, #3 to be queued",
+            "payload": {
+                "queue_request_hold": {
+                    "kind": "refused_stack_members",
+                    "refused_members": [2, 3]
+                }
+            },
+            "shows": [
+                "Waiting for #2 and #3, below in the stack, to be queued",
+                "the command restrictions on #2 and #3 refuse whoever queued this pull request, so #2 and #3 were not queued with it · someone allowed has to queue #2 and #3",
+                "Cancel queue request"
+            ]
+        },
+        {
+            "name": "GitHub refusing its commit",
+            "page": {
+                "era": "github_dom_2026_11",
+                "file": "github_pr_cancelled_request_overview"
+            },
+            "row": "default",
+            "checkTitle": "Waiting to try again a commit GitHub refuses to merge",
+            "payload": {
+                "queue_request_hold": {
+                    "kind": "merge_refusals",
+                    "next_try_at": "2026-12-08T14:30:00+00:00"
+                }
+            },
+            "shows": [
+                "Waiting to try the merge again",
+                "GitHub refused to merge this commit · next try at",
+                "Cancel queue request"
+            ]
+        },
+        {
+            "name": "Mergify's update of its head",
+            "page": {
+                "era": "github_dom_2026_11",
+                "file": "github_pr_cancelled_request_overview"
+            },
+            "row": "default",
+            "checkTitle": "Waiting for the updated pull request to be evaluated",
+            "payload": {
+                "queue_request_hold": { "kind": "updated_head" }
+            },
+            "shows": [
+                "Waiting for the updated pull request to be evaluated",
+                "Mergify updated its branch · its queue conditions are read again on the new commit",
+                "Cancel queue request"
+            ]
+        },
+        {
+            "name": "the rest of the stack, in the merge status panel",
+            "page": {
+                "era": "github_dom_2026_07",
+                "file": "github_pr_opened_overview"
+            },
+            "row": "sidebar",
+            "checkTitle": "Waiting for the rest of the stack",
+            "payload": {
+                "queue_request_hold": {
+                    "kind": "rest_of_stack",
+                    "requested_pull_request": 13,
+                    "not_ready_members": [10]
+                }
+            },
+            "shows": ["Cancel queue request for the stack"]
+        }
+    ]
+}
