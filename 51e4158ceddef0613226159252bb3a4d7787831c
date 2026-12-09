@@ -1,0 +1,1 @@
+The footer links the ticket without closing it: the pull request stacked above, which adds the pre-push hook, closes it.
