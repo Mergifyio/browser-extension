@@ -64,19 +64,12 @@ jobs:
           sudo xcode-select -s /Applications/Xcode.app
           make
 
-  # release.yaml runs these CLIs only on a release, with the store
-  # credentials. Install and start each one the same way here, so a
-  # bump that breaks one fails its pull request, not the next release.
+  # release.yaml runs web-ext only on a release, with the AMO
+  # credentials. Install and start it the same way here, so a bump that
+  # breaks it fails its pull request, not the next release.
   release-tools:
-    name: release tools (${{ matrix.dir }})
+    name: release tools (firefox)
     runs-on: ubuntu-26.04
-    strategy:
-      matrix:
-        include:
-          - dir: chrome
-            bin: chrome-webstore-upload
-          - dir: firefox
-            bin: web-ext
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -87,14 +80,12 @@ jobs:
           node-version-file: .nvmrc
 
       - name: Install from the lockfile
-        working-directory: release-tools/${{ matrix.dir }}
+        working-directory: release-tools/firefox
         run: npm ci --ignore-scripts
 
-      - name: Start the CLI
-        working-directory: release-tools/${{ matrix.dir }}
-        env:
-          BIN: ${{ matrix.bin }}
-        run: node_modules/.bin/"$BIN" --version
+      - name: Start web-ext
+        working-directory: release-tools/firefox
+        run: node_modules/.bin/web-ext --version
 
   ci-gate:
     if: ${{ !cancelled() }}
