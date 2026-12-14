@@ -43,6 +43,7 @@ const {
 const { findLatestStatusCommentSync } = require("../mqPayload");
 const {
     findPullRequestAuthorComments,
+    injectContextPanel,
     readPullRequestAuthor,
 } = require("../stacks");
 
@@ -167,6 +168,19 @@ describe.each(listGitHubDomEras())("%s", (era) => {
             expect(
                 findPullRequestAuthorComments(document).map((c) => c.id),
             ).toEqual(expected.authorCommentIds);
+        });
+
+        // Every recorded page has a place for the panel: the classic view's
+        // conversation, or the Overview page's column below its summary card.
+        it("finds where the Mergify Stacks panel goes", () => {
+            const panel = document.createElement("div");
+            panel.id = "mergify-context";
+            injectContextPanel(panel);
+            try {
+                expect(panel.isConnected).toBe(true);
+            } finally {
+                panel.remove();
+            }
         });
 
         it("reads the base branch", () => {

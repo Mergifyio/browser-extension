@@ -2302,6 +2302,120 @@ describe("renderMergifyContext", () => {
         });
     });
 
+    // The Overview page (an opt-in preview since 2026-11) renders no opening
+    // post: GitHub's embedded payload names the pull request's author, each
+    // comment's header names its own with a test id, and the comments are
+    // listed newest first under the summary card.
+    describe("on the Overview page", () => {
+        function overviewPage(authorLogin, comments) {
+            const payload = {
+                payload: {
+                    pullRequestsLayoutRoute: {
+                        pullRequest: { author: { login: authorLogin } },
+                    },
+                },
+            };
+            return (
+                '<script type="application/json" data-target="react-app.embeddedData">' +
+                `${JSON.stringify(payload)}</script>` +
+                '<div id="column">' +
+                '<div id="summary-card"><section aria-label="Recommended action"></section></div>' +
+                '<section id="description"><div class="markdown-body">Description</div></section>' +
+                comments
+                    .map(
+                        ({ id, author, text }) =>
+                            '<div data-testid="timeline-item">' +
+                            `<article id="issuecomment-${id}">` +
+                            '<div data-testid="comment-header">' +
+                            `<a href="${author}"><img alt=""></a>` +
+                            `<a data-testid="avatar-link" href="${author}">x</a>` +
+                            "</div>" +
+                            `<div class="markdown-body">${text}</div>` +
+                            "</article></div>",
+                    )
+                    .join("") +
+                "</div>"
+            );
+        }
+
+        it("renders the author's revision history below the summary card", async () => {
+            document.body.innerHTML = overviewPage("octocat", [
+                { id: 2, author: "/someone-else", text: "Revision history" },
+                { id: 1, author: "/OctoCat", text: "Revision history" },
+            ]);
+            serveEditForms({ 1: revisionBody(122), 2: revisionBody(122) });
+            await renderMergifyContext({ org: "o", repo: "r", number: 122 });
+            const panel = document.querySelector("#mergify-context");
+            expect(panel).not.toBeNull();
+            expect(panel.previousElementSibling.id).toBe("summary-card");
+            expect(panel.parentElement.id).toBe("column");
+            expect(editFormsFetched()).toEqual(["1"]);
+        });
+
+        it("ignores a revision history posted by another account", async () => {
+            document.body.innerHTML = overviewPage("octocat", [
+                { id: 1, author: "/someone-else", text: "Revision history" },
+            ]);
+            serveEditForms({ 1: revisionBody(122) });
+            await renderMergifyContext({ org: "o", repo: "r", number: 122 });
+            expect(document.querySelector("#mergify-context")).toBeNull();
+            // The rendered timeline answers: no Conversation download either.
+            expect(global.fetch).not.toHaveBeenCalled();
+        });
+
+        // The payload names an app by its bot login, its comments' header
+        // by its profile path.
+        it("reads the revision history of the app that opened the pull request", async () => {
+            document.body.innerHTML = overviewPage("some-app[bot]", [
+                { id: 1, author: "/some-app", text: "Revision history" },
+                { id: 2, author: "/apps/some-app", text: "Revision history" },
+            ]);
+            serveEditForms({ 1: revisionBody(122), 2: revisionBody(122) });
+            await renderMergifyContext({ org: "o", repo: "r", number: 122 });
+            expect(document.querySelector("#mergify-context")).not.toBeNull();
+            expect(editFormsFetched()).toEqual(["2"]);
+        });
+
+        // A link in a comment's body carries no test id GitHub kept, and
+        // the header comes first.
+        it("reads the author from the comment header, not its body", async () => {
+            document.body.innerHTML = overviewPage("octocat", [
+                {
+                    id: 1,
+                    author: "/someone-else",
+                    text: 'Revision history <div data-testid="comment-header"><a data-testid="avatar-link" href="/octocat">x</a></div>',
+                },
+            ]);
+            serveEditForms({ 1: revisionBody(122) });
+            await renderMergifyContext({ org: "o", repo: "r", number: 122 });
+            expect(editFormsFetched()).toEqual([]);
+        });
+
+        // A header showing no author link (a deleted account's comment, a
+        // minimized one) leaves the comment unread: the body's copy of a
+        // header is never read in its place.
+        it("reads no author when the header shows none", async () => {
+            document.body.innerHTML = overviewPage("octocat", [
+                {
+                    id: 1,
+                    author: "/octocat",
+                    text: "Revision history",
+                },
+            ]);
+            const header = document.querySelector(
+                '#issuecomment-1 [data-testid="comment-header"]',
+            );
+            header.innerHTML = "ghost";
+            document.querySelector(
+                "#issuecomment-1 .markdown-body",
+            ).innerHTML +=
+                '<div data-testid="comment-header"><a data-testid="avatar-link" href="/octocat">x</a></div>';
+            serveEditForms({ 1: revisionBody(122) });
+            await renderMergifyContext({ org: "o", repo: "r", number: 122 });
+            expect(editFormsFetched()).toEqual([]);
+        });
+    });
+
     it("paints neither a stack list nor a floating stack-nav pill", async () => {
         mockFetch({ commentBodies: [stackBody(122), revisionBody(122)] });
         await renderMergifyContext({ org: "o", repo: "r", number: 122 });

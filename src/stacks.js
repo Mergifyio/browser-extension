@@ -1,6 +1,10 @@
 import { StackContextCache } from "./cache.js";
 import { debug } from "./debug.js";
-import { findFirstElement } from "./dom.js";
+import {
+    findFirstElement,
+    readEmbeddedPullRequestPayload,
+    timelineComments,
+} from "./dom.js";
 import { getLogoSvg, parseSvg } from "./logo.js";
 
 export const REVISION_MARKER_PREFIX = "<!-- mergify-revision-data: ";
@@ -119,8 +123,10 @@ export function parseRevisionMarker(commentBodies, pullNumber) {
 // only buy an edit_form fetch of a body carrying no marker we parse.
 const MERGIFY_COMMENT_TEXT_RE = /Revision history/i;
 
+// The classic view's timeline entries, and the Overview page's (an opt-in
+// preview since 2026-11).
 const COMMENT_CONTAINERS =
-    ".TimelineItem, .js-comment-container, .timeline-comment";
+    '.TimelineItem, .js-comment-container, .timeline-comment, [data-testid="timeline-item"]';
 
 // Whether GitHub rendered the conversation timeline into this scope at all.
 // A scope that has it is authoritative about which comments the pull request
@@ -129,9 +135,14 @@ function hasConversationTimeline(scope) {
     return scope.querySelector(COMMENT_CONTAINERS) !== null;
 }
 
-// The author link GitHub puts in a comment's header. It is page chrome: a
-// comment's own text cannot set a class, so it cannot forge one.
-const COMMENT_AUTHOR_LINK = ".timeline-comment-header a.author";
+// A comment's header and the author link GitHub puts in it: classes on the
+// classic view, test ids on the Overview page. They are page chrome, which a
+// comment's own text cannot set, and the header comes before the body: only
+// the first header is read, so a body copying its markup never stands in for
+// a header that shows no author.
+const COMMENT_HEADER =
+    '.timeline-comment-header, [data-testid="comment-header"]';
+const COMMENT_AUTHOR_LINK = 'a.author, a[data-testid="avatar-link"]';
 
 // An account's profile path: `/<login>` for a user, `/apps/<slug>` for an
 // app, which no user's login can collide with.
@@ -142,35 +153,50 @@ const PROFILE_PATH_RE = /^\/(?:apps\/)?[A-Za-z0-9][A-Za-z0-9-]{0,38}$/;
 // minimized comment).
 export function readCommentAuthor(comment) {
     const href =
-        comment.querySelector(COMMENT_AUTHOR_LINK)?.getAttribute("href") ?? "";
+        comment
+            .querySelector(COMMENT_HEADER)
+            ?.querySelector(COMMENT_AUTHOR_LINK)
+            ?.getAttribute("href") ?? "";
     return PROFILE_PATH_RE.test(href) ? href.toLowerCase() : null;
 }
 
-// The pull request's author is the author of its opening post, which GitHub
-// renders as the first comment of the timeline, `#pullrequest-<id>`. Read in
-// the same scope as the comments, so the Conversation HTML fetched for the
-// Files tab answers both. Null when the scope carries no opening post.
+// The profile path of the login GitHub's embedded payload names: an app's
+// login is its slug followed by "[bot]", its profile `/apps/<slug>`.
+function profilePathOfLogin(login) {
+    if (typeof login !== "string") return null;
+    const app = /^(.+)\[bot\]$/.exec(login);
+    const path = app ? `/apps/${app[1]}` : `/${login}`;
+    return PROFILE_PATH_RE.test(path) ? path.toLowerCase() : null;
+}
+
+// The pull request's author is the author of its opening post, which the
+// classic view renders as the first comment of the timeline,
+// `#pullrequest-<id>`. The Overview page renders none: its author is the one
+// GitHub's embedded payload names. Read in the same scope as the comments, so
+// the Conversation HTML fetched for the Files tab answers both. Null when the
+// scope carries neither.
 export function readPullRequestAuthor(scope) {
     for (const post of scope.querySelectorAll('[id^="pullrequest-"]')) {
         if (/^pullrequest-\d+$/.test(post.id)) {
             return readCommentAuthor(post);
         }
     }
-    return null;
+    return profilePathOfLogin(
+        readEmbeddedPullRequestPayload(scope)?.author?.login,
+    );
 }
 
-// The comments the pull request's author wrote, as [{ id, comment }].
+// The comments the pull request's author wrote, as [{ id, comment }], oldest
+// first on either view.
 export function findPullRequestAuthorComments(scope) {
     const author = readPullRequestAuthor(scope);
     if (!author) return [];
-    const out = [];
-    for (const comment of scope.querySelectorAll('[id^="issuecomment-"]')) {
-        const id = /^issuecomment-(\d+)$/.exec(comment.id)?.[1];
-        if (id && readCommentAuthor(comment) === author) {
-            out.push({ id, comment });
-        }
-    }
-    return out;
+    return timelineComments(scope)
+        .filter((comment) => readCommentAuthor(comment) === author)
+        .map((comment) => ({
+            id: comment.id.slice("issuecomment-".length),
+            comment,
+        }));
 }
 
 // mergify-cli posts the revision history with the token `mergify stack push`
@@ -180,7 +206,10 @@ export function findPullRequestAuthorComments(scope) {
 function findMergifyCommentIdsIn(scope) {
     const ids = new Set();
     for (const { id, comment } of findPullRequestAuthorComments(scope)) {
-        const text = comment.querySelector(".comment-body")?.textContent || "";
+        // The Overview page's comment body is a bare .markdown-body.
+        const text =
+            comment.querySelector(".comment-body, .markdown-body")
+                ?.textContent || "";
         if (MERGIFY_COMMENT_TEXT_RE.test(text)) ids.add(id);
     }
     return [...ids];
@@ -557,15 +586,27 @@ export function buildRevisionColumn(revisionData, currentPull) {
     return col;
 }
 
-export function findContextPanelTarget() {
-    return findFirstElement(CONTEXT_PANEL_TARGETS);
+// Where the panel goes, as { parent, before }: first in the classic view's
+// conversation, or on the Overview page (an opt-in preview since 2026-11)
+// right below the summary card that opens its column, the parent of the
+// section GitHub labels "Recommended action". Null on a page with neither.
+export function findContextPanelSlot() {
+    const target = findFirstElement(CONTEXT_PANEL_TARGETS);
+    if (target) return { parent: target, before: target.firstChild };
+    const card = document.querySelector(
+        'section[aria-label="Recommended action"]',
+    )?.parentElement;
+    if (card?.parentElement) {
+        return { parent: card.parentElement, before: card.nextSibling };
+    }
+    return null;
 }
 
 export function injectContextPanel(panel) {
-    const target = findContextPanelTarget();
-    if (!target) return;
+    const slot = findContextPanelSlot();
+    if (!slot) return;
 
-    const existing = target.querySelector("#mergify-context");
+    const existing = document.querySelector("#mergify-context");
     if (existing) {
         const oldHash = existing.getAttribute("data-mergify-hash");
         const newHash = panel.getAttribute("data-mergify-hash");
@@ -573,7 +614,7 @@ export function injectContextPanel(panel) {
         existing.replaceWith(panel);
         return;
     }
-    target.insertBefore(panel, target.firstChild);
+    slot.parent.insertBefore(panel, slot.before);
 }
 
 export function removeContextPanel() {

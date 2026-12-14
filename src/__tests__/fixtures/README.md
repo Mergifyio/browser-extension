@@ -72,8 +72,8 @@ listed in each era's `description`.
 | `lastCommand` | what `findLastMergifyCommand()` returns: the last `queue` / `dequeue` command on the timeline (a comment opening on the trigger, never one Mergify wrote) and whether it carries a 👍, which Mergify adds once it ran it, as `{ "command", "acknowledged" }`, or `null` |
 | `queueButtonState` | what `deriveQueueButtonState()` renders for this page — the outcome the detectors above add up to. `batch` is the one that suppresses the command buttons on a merge-queue batch PR |
 | `postsCommand` | `postCommand()` finds the page's new-comment composer, fills it with the `@mergifyio` command and clicks its Comment button: the classic form or the Overview page's React editor. `false` only on a page with no composer |
-| `pullRequestAuthor` | the profile path (`/<login>`, or `/apps/<slug>` for an app) of the opening post's author, the only account whose comments the Mergify Stacks panel reads; `null` when the page renders no opening post |
-| `authorCommentIds` | the `issuecomment-<id>`s written by that account, in page order |
+| `pullRequestAuthor` | the profile path (`/<login>`, or `/apps/<slug>` for an app) of the pull request's author, the only account whose comments the Mergify Stacks panel reads: the opening post's author, or on a page that renders none (the Overview page) the author GitHub's embedded payload names; `null` when the page carries neither |
+| `authorCommentIds` | the `issuecomment-<id>`s written by that account, oldest first |
 
 ## Recording a new era
 
