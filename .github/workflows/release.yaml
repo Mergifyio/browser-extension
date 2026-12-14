@@ -30,8 +30,9 @@ name: Release
 #   *reviewed bytes* to the stores — each downloads only its own asset
 #   off the published release and never rebuilds, so what ships equals
 #   what the maintainer reviewed:
-#     - Chrome Web Store: `chrome-webstore-upload-cli` uploads and
-#       publishes `mergify-chrome-<tag>.zip`.
+#     - Chrome Web Store: the job signs in as a Google Cloud service
+#       account with its GitHub ID token, then uploads and publishes
+#       `mergify-chrome-<tag>.zip` through the Chrome Web Store API.
 #     - Firefox AMO: `web-ext sign --channel listed` submits
 #       `mergify-firefox-<tag>.zip` for Mozilla's review queue. web-ext
 #       can only sign a *source directory*, never a prebuilt zip, so
@@ -299,31 +300,16 @@ jobs:
     name: publish to Chrome Web Store
     needs: assert-assets-present
     if: github.event_name == 'release' && github.event.action == 'published' && github.event.release.prerelease == false
+    # The workload identity provider admits a GitHub-hosted runner only.
     runs-on: ubuntu-26.04
+    # No longer than the access token below lives.
+    timeout-minutes: 10
     permissions:
       # Read-only: download the asset off the published release.
       contents: read
+      # The ID token the job signs in to Google Cloud with.
+      id-token: write
     steps:
-      # Only .nvmrc, for setup-node, and the locked CLI: the job ships
-      # the release asset, never files from the checkout.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          sparse-checkout: |
-            .nvmrc
-            release-tools/chrome/
-          sparse-checkout-cone-mode: false
-          persist-credentials: false
-
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
-        with:
-          node-version-file: .nvmrc
-
-      # The upload step runs this CLI with the store credentials, so it
-      # comes from the lockfile, never from whatever npm serves that day.
-      - name: Install the Chrome Web Store CLI
-        working-directory: release-tools/chrome
-        run: npm ci --ignore-scripts
-
       - name: Download the reviewed Chrome asset
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -334,31 +320,85 @@ jobs:
           set -euo pipefail
           gh release download "$TAG" --pattern "mergify-chrome-${TAG}.zip" --clobber
 
+      # The Chrome Web Store developer dashboard names this account under
+      # Account. The provider admits only a release run of this file at a
+      # tag: renaming release.yaml or publishing from another workflow
+      # breaks the sign-in.
+      - name: Sign in as the Chrome Web Store's service account
+        id: google
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093  # v3.0.0
+        with:
+          workload_identity_provider: projects/189544656649/locations/global/workloadIdentityPools/github-browser-extension/providers/github
+          service_account: gha-chrome-web-store@oidc-438117.iam.gserviceaccount.com
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          # The upload, up to 5 minutes of processing, the publish.
+          access_token_lifetime: 600s
+          # Only the next step uses the token, from the step's output.
+          create_credentials_file: false
+          export_environment_variables: false
+
       - name: Upload and publish to the Chrome Web Store
         env:
-          # chrome-webstore-upload-cli reads CLIENT_ID/CLIENT_SECRET/
-          # REFRESH_TOKEN/EXTENSION_ID/PUBLISHER_ID from the environment; the
-          # repo secrets are BROWSER_EXT_GOOGLE_*-named and mapped to those.
-          # PUBLISHER_ID (the developer-account id, not the extension id) is
-          # required since cli@4 moved to the Chrome Web Store API v2, whose
-          # endpoints are scoped under publishers/<id>/items/<extension-id>.
-          CLIENT_ID: ${{ secrets.BROWSER_EXT_GOOGLE_CLIENT_ID }}
-          CLIENT_SECRET: ${{ secrets.BROWSER_EXT_GOOGLE_CLIENT_SECRET }}
-          REFRESH_TOKEN: ${{ secrets.BROWSER_EXT_GOOGLE_REFRESH_TOKEN_SILEHT }}
+          ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          # The Chrome Web Store API v2 scopes an item under its publisher,
+          # the developer account: publishers/<id>/items/<extension-id>.
           EXTENSION_ID: ${{ secrets.BROWSER_EXT_GOOGLE_EXTENSION_ID }}
           PUBLISHER_ID: ${{ secrets.BROWSER_EXT_GOOGLE_PUBLISHER_ID }}
           TAG: ${{ github.event.release.tag_name }}
         shell: bash
         run: |
           set -euo pipefail
-          # No subcommand = upload + publish in one shot. v4 dropped the
-          # old `--auto-publish` flag (upload+publish is now the default
-          # when no command is given). Renovate raises the CLI's next major
-          # only once someone approves it, so that contract can't shift
-          # under us.
-          release-tools/chrome/node_modules/.bin/chrome-webstore-upload \
-            --source "mergify-chrome-${TAG}.zip" \
-            --extension-id "$EXTENSION_ID"
+          item="publishers/${PUBLISHER_ID}/items/${EXTENSION_ID}"
+
+          # Prints the response body. On an HTTP error it writes the body
+          # to the log and fails. The token reaches curl through a file
+          # descriptor, never its command line.
+          cws() {
+            local body
+            if ! body=$(curl --silent --show-error --fail-with-body \
+                --connect-timeout 10 --max-time 120 \
+                --header @<(printf 'Authorization: Bearer %s\n' "${ACCESS_TOKEN}") \
+                "$@"); then
+              printf '%s\n' "${body}" >&2
+              return 1
+            fi
+            printf '%s\n' "${body}"
+          }
+
+          status=$(cws -X POST -T "mergify-chrome-${TAG}.zip" \
+            "https://chromewebstore.googleapis.com/upload/v2/${item}:upload")
+          state=$(jq -r .uploadState <<<"${status}")
+          # The store may still be processing the package when it answers.
+          for _ in $(seq 60); do
+            [ "${state}" = IN_PROGRESS ] || break
+            sleep 5
+            status=$(cws --retry 3 \
+              "https://chromewebstore.googleapis.com/v2/${item}:fetchStatus")
+            state=$(jq -r .lastAsyncUploadState <<<"${status}")
+          done
+          if [ "${state}" != SUCCEEDED ]; then
+            echo "::error::the Chrome Web Store did not take mergify-chrome-${TAG}.zip: upload state ${state}"
+            jq . <<<"${status}"
+            exit 1
+          fi
+
+          # DEFAULT_PUBLISH: the version goes live once the store's review
+          # approves it.
+          publish=$(cws -X POST -H 'Content-Type: application/json' \
+            --data '{"publishType": "DEFAULT_PUBLISH"}' \
+            "https://chromewebstore.googleapis.com/v2/${item}:publish")
+          state=$(jq -r .state <<<"${publish}")
+          case "${state}" in
+            PENDING_REVIEW | STAGED | PUBLISHED)
+              echo "Submitted ${TAG} to the Chrome Web Store: ${state}"
+              ;;
+            *)
+              echo "::error::the Chrome Web Store did not take ${TAG} for publishing: state ${state}"
+              jq . <<<"${publish}"
+              exit 1
+              ;;
+          esac
 
   publish-firefox:
     name: publish to Firefox Add-ons (AMO)

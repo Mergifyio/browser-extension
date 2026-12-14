@@ -49,9 +49,10 @@ The store jobs run only on Publish (never on the draft stage) and
 only for full releases — a release marked **pre-release** is skipped,
 so you can stage one without shipping it to the stores.
 
-- **Chrome Web Store** — `chrome-webstore-upload-cli`, locked in
-  `release-tools/chrome/`, uploads `mergify-chrome-<tag>.zip` and
-  publishes it immediately.
+- **Chrome Web Store** — the job signs in as the store's service
+  account (below), uploads `mergify-chrome-<tag>.zip` through the
+  Chrome Web Store API and publishes it: the version goes live once the
+  store's review approves it.
 - **Firefox Add-ons (AMO)** — `web-ext sign --channel listed`, with
   web-ext locked in `release-tools/firefox/`, submits
   `mergify-firefox-<tag>.zip` to Mozilla's review queue. The job exits
@@ -68,13 +69,13 @@ so you can stage one without shipping it to the stores.
   on a machine with network access). Stapling here is only a no-op
   belt-and-suspenders.
 
-The Chrome and Firefox jobs never fetch their CLI from npm while they
-hold the store credentials: each installs it with `npm ci` from its
-lockfile under `release-tools/`. Renovate keeps those lockfiles current,
-but it lists a CLI's next major on its Dependency Dashboard issue and
-opens the pull request only once someone ticks it there, since a major
-can change the command line a job passes. Check the job's arguments
-against the CLI's changelog before ticking it.
+The Firefox job never fetches web-ext from npm while it holds the AMO
+credentials: it installs it with `npm ci` from the lockfile in
+`release-tools/firefox/`. Renovate keeps that lockfile current, but it
+lists web-ext's next major on its Dependency Dashboard issue and opens
+the pull request only once someone ticks it there, since a major can
+change the command line the job passes. Check the job's arguments
+against web-ext's changelog before ticking it.
 
 The three jobs are independent: if one store fails (e.g. an expired
 token, a rejected version), the others still ship and the failed job
@@ -91,9 +92,6 @@ a missing secret just fails that one store's job.
 | --- | --- | --- |
 | `BROWSER_EXT_GOOGLE_EXTENSION_ID` | Chrome | The extension's ID in the Web Store. |
 | `BROWSER_EXT_GOOGLE_PUBLISHER_ID` | Chrome | The developer-account (publisher) id, not the extension id. Required by the Web Store API v2. Find it in the dashboard URL: `chrome.google.com/webstore/devconsole/<publisher-id>`. |
-| `BROWSER_EXT_GOOGLE_CLIENT_ID` | Chrome | OAuth2 client ID for the Web Store API. |
-| `BROWSER_EXT_GOOGLE_CLIENT_SECRET` | Chrome | OAuth2 client secret. |
-| `BROWSER_EXT_GOOGLE_REFRESH_TOKEN_SILEHT` | Chrome | OAuth2 refresh token for the publishing account. |
 | `BROWSER_EXT_MOZILLA_ISSUER` | Firefox | AMO API key (JWT issuer), from addons.mozilla.org → Manage API Keys. |
 | `BROWSER_EXT_MOZILLA_JWT_SECRET` | Firefox | AMO API secret (JWT secret) for that key. |
 | `BROWSER_EXT_APPLE_CONNECT_KEY_P8` | Safari | Base64 of the App Store Connect API key `AuthKey_ASA5Z72QVK.p8`. Generate with `base64 -i AuthKey_ASA5Z72QVK.p8 \| pbcopy`. |
@@ -105,6 +103,29 @@ their private keys) and `BROWSER_EXT_APPLE_CERTIFICATE_PASSWORD` (its
 export password). The team id, issuer id and key id are hardcoded in
 `publish-safari-extension.sh`; only the `.p8` key itself comes from the
 secret above.
+
+## The Chrome Web Store's service account
+
+The Chrome job stores no Google credential. It signs in as the Google
+Cloud service account
+`gha-chrome-web-store@oidc-438117.iam.gserviceaccount.com` with its
+GitHub ID token (`id-token: write`, on that job only), through the
+workload identity provider `release.yaml` names, and gets a 10-minute
+access token for the Chrome Web Store API.
+
+The Chrome Web Store developer dashboard names that account under
+**Account**, which takes one service account per publisher: removing it
+there stops the release from publishing to Chrome.
+
+The provider admits only an ID token of:
+
+- this repository, by its ID;
+- a `release` event;
+- a job of `.github/workflows/release.yaml` at a tag;
+- a GitHub-hosted runner.
+
+So renaming `release.yaml`, publishing from another workflow or event,
+or moving the job to a self-hosted runner breaks the sign-in.
 
 ## Manual fallback
 
@@ -142,7 +163,8 @@ on *which* job went red.
 - **A store job failed** (`publish to Chrome Web Store`, `publish to
   Firefox Add-ons (AMO)`, `notarize and staple the Safari pkg`) — the
   release itself is fine; only that one store didn't get the new
-  version. Usually a bad/expired secret or a store-side rejection. Fix
+  version. Usually a bad/expired secret or a store-side rejection, and
+  for Chrome a refused sign-in (see the service account above). Fix
   the cause, then **re-run just that job** from the Actions run (or use
   the manual fallback above). Do **not** delete the release — the other
   stores already shipped and the bytes are immutable.
