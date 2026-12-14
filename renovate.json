@@ -22,13 +22,13 @@
             "minimumReleaseAge": "7 days"
         },
         {
-            "description": "release.yaml runs these CLIs with the store credentials. One pull request moves both lockfiles.",
+            "description": "release.yaml runs web-ext with the AMO credentials. One pull request moves its lockfile.",
             "matchFileNames": ["release-tools/**"],
             "groupName": "release tools",
             "groupSlug": "release-tools"
         },
         {
-            "description": "A major can change the command line a publish job passes, and CI only checks that each CLI installs and starts. Renovate lists it on the Dependency Dashboard and opens its pull request once someone has checked the job's arguments against the changelog and ticked it there.",
+            "description": "A major can change the command line a publish job passes, and CI only checks that the CLI installs and starts. Renovate lists it on the Dependency Dashboard and opens its pull request once someone has checked the job's arguments against the changelog and ticked it there.",
             "matchFileNames": ["release-tools/**"],
             "matchUpdateTypes": ["major"],
             "dependencyDashboardApproval": true
