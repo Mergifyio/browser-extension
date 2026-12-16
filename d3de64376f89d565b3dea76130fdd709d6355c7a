@@ -1,0 +1,6 @@
+Revision history for #1100:
+
+rev 2 (content) 2026-12-16 20:20 UTC
+rev 1 (initial) 2026-12-16 20:20 UTC
+
+<!-- mergify-revision-data: {"schema_version":1,"pull_number":1100,"entries":[{"number":1,"change_type":"initial","old_sha":null,"new_sha":"d98d5ce149b7e50adae80d483db781dccafbd9b5","timestamp_iso":"2026-12-16T20:20:22Z","reason":"","replay_sha":null,"compare_url":null},{"number":2,"change_type":"content","old_sha":"d98d5ce149b7e50adae80d483db781dccafbd9b5","new_sha":"d3de64376f89d565b3dea76130fdd709d6355c7a","timestamp_iso":"2026-12-16T20:20:22Z","reason":"","replay_sha":null,"compare_url":"https://github.com/Mergifyio/browser-extension/compare/d98d5ce149b7e50adae80d483db781dccafbd9b5...d3de64376f89d565b3dea76130fdd709d6355c7a"}]} -->
