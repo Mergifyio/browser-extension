@@ -27,9 +27,11 @@ name: Release
 # Stage 2 — publish (`release: published`):
 #   Maintainer goes to Releases, reviews the draft (notes + asset
 #   list), optionally edits, clicks "Publish release". This fires
-#   `release: published`. First we ASSERT the three expected asset
-#   names are present (sanity net if the release was created some
-#   other way, e.g. straight from the Releases UI without binaries).
+#   `release: published`. First we ASSERT the three expected assets
+#   are present (sanity net if the release was created some other way,
+#   e.g. straight from the Releases UI without binaries) and are the
+#   files stage 1 built from the tagged commit: until it is published,
+#   anyone who can push can replace a draft's assets.
 #   Then, gated on that assert, three independent jobs push the
 #   *reviewed bytes* to the stores — each downloads only its own asset
 #   off the published release and never rebuilds, so what ships equals
@@ -212,8 +214,10 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     environment: release-tag
-    # It writes with the App's token only.
-    permissions: {}
+    # It writes to the repository with the App's token only.
+    permissions:
+      id-token: write
+      attestations: write
     env:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ inputs.tag }}
@@ -221,6 +225,15 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
         with:
           name: release-assets
+
+      # Not in the build job, where a build tool could sign any file.
+      - name: Attest that this run built the assets
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: |
+            mergify-firefox-${{ inputs.tag }}.zip
+            mergify-chrome-${{ inputs.tag }}.zip
+            mergify-safari-${{ inputs.tag }}.pkg
 
       - name: Mint the release App's token
         id: app-token
@@ -339,6 +352,7 @@ jobs:
     runs-on: ubuntu-26.04
     permissions:
       contents: read
+      attestations: read
     steps:
       - name: Check expected assets are on the release
         env:
@@ -377,6 +391,32 @@ jobs:
             exit 1
           fi
           echo "All expected assets present."
+
+      - name: Check this workflow built them from the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for asset in "mergify-firefox-${TAG}.zip" "mergify-chrome-${TAG}.zip" "mergify-safari-${TAG}.pkg"; do
+            gh release download "${TAG}" --pattern "${asset}"
+            # The attestation must name the file too: the digest alone matches it under any name.
+            digest=$(sha256sum "${asset}" | cut -d ' ' -f 1)
+            if ! attested=$(ASSET="${asset}" DIGEST="${digest}" gh attestation verify "${asset}" \
+                --repo "${GH_REPO}" \
+                --signer-workflow "${GH_REPO}/.github/workflows/release.yaml" \
+                --source-ref refs/heads/main \
+                --source-digest "${GITHUB_SHA}" \
+                --deny-self-hosted-runners \
+                --format json \
+                --jq 'any(.[].verificationResult.statement.subject[]; .name == env.ASSET and .digest.sha256 == env.DIGEST)') \
+              || [ "${attested}" != true ]; then
+              echo "::error::no proof that the Release workflow built ${asset} from ${GITHUB_SHA}: no store gets this release"
+              exit 1
+            fi
+          done
 
   # ---------------- Stage 2: push reviewed bytes to the stores ----------------
   #
