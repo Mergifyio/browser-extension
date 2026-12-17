@@ -13,6 +13,9 @@ MERGIFY_DOMAIN ?= $(MERGIFY_DOMAIN_DEFAULT)
 TARGETS = mergify-firefox-$(VERSION).zip mergify-chrome-$(VERSION).zip mergify-safari-$(VERSION).pkg
 DEV_TARGETS = dev dev-build dev-watch dev-clean
 
+# What a zip holds besides mergify.js, the bundle esbuild builds.
+EXTENSION_FILES = manifest.json icon-128.png icon-48.png sendInstallState.js
+
 # esbuild comes from node_modules, which `npm ci` fills at the version
 # package-lock.json pins. The guard below only checks that the binary
 # exists, not its version: a node_modules left by an older install
@@ -25,6 +28,19 @@ ESBUILD = node_modules/.bin/esbuild
 .PHONY: all
 all: $(TARGETS)
 	@ls -la $(TARGETS)
+
+.PHONY: zips
+zips: mergify-firefox-$(VERSION).zip mergify-chrome-$(VERSION).zip mergify-safariTMP-$(VERSION).zip ## Build the zips, the Safari one for safari-pkg
+
+# The release builds the zips in a job that holds no credential, then
+# packages the Safari one in the job that holds the Apple identity and
+# runs no npm code: that zip is taken as it is, never rebuilt. Taken so,
+# it counts as old, and a pkg left from an earlier build as up to date.
+.PHONY: safari-pkg
+safari-pkg: ## Package the Safari zip of `make zips` as the pkg, without rebuilding it
+	@test -f mergify-safariTMP-$(VERSION).zip || { echo "error: mergify-safariTMP-$(VERSION).zip not found; run 'make zips' first" >&2; exit 1; }
+	rm -f mergify-safari-$(VERSION).pkg
+	$(MAKE) --assume-old=mergify-safariTMP-$(VERSION).zip mergify-safari-$(VERSION).pkg
 
 .PHONY: help
 help: ## Show this help.
@@ -54,7 +70,7 @@ dev-build: | $(ESBUILD) ## Build development folder only (no watch)
 	@echo "* Creating development build..."
 	rm -rf dev-build
 	mkdir -p dev-build
-	cp src/manifest.json src/icon-128.png src/icon-48.png src/sendInstallState.js dev-build/
+	cp $(addprefix src/,$(EXTENSION_FILES)) dev-build/
 	$(ESBUILD) src/mergify.js --bundle --format=iife --target=es2020 --outfile=dev-build/mergify.js
 	gsed -i \
 		-e 's/window\.__MERGIFY_DEBUG__ ?? (window\.__MERGIFY_DEBUG__ = false)/window.__MERGIFY_DEBUG__ ?? (window.__MERGIFY_DEBUG__ = true)/g' \
@@ -80,7 +96,7 @@ mergify-%-${VERSION}.zip: % | $(ESBUILD)
 	@echo "* Building $@..."
 	rm -rf build $@
 	mkdir -p build
-	cp src/manifest.json src/icon-128.png src/icon-48.png src/sendInstallState.js build/
+	cp $(addprefix src/,$(EXTENSION_FILES)) build/
 	$(ESBUILD) src/mergify.js --bundle --format=iife --target=es2020 --outfile=build/mergify.js
 	gsed -i \
 		-e 's/#VERSION#/$(VERSION)/g' \
@@ -104,10 +120,18 @@ APPLE_APP_NAME=mergify-safari
 # without it the app's minimum would follow whichever Xcode builds it.
 MACOS_DEPLOYMENT_TARGET = 10.14
 
+# In a release, the job that built the zip ran npm code, and what the zip
+# holds is signed as Mergify. A symbolic link in it would carry a file of
+# the signing runner, its keychain included, into the signed app: take
+# regular files named as the extension's only.
 mergify-safari-${VERSION}.pkg: mergify-safariTMP-$(VERSION).zip
 	rm -rf safari
 	mkdir -p safari/src
 	(cd safari/src && unzip ../../$<)
+	@cd safari/src \
+		&& test "$$(find . -mindepth 1 | LC_ALL=C sort)" = "$$(printf './%s\n' $(EXTENSION_FILES) mergify.js | LC_ALL=C sort)" \
+		&& test -z "$$(find . -mindepth 1 ! -type f)" \
+		|| { echo "error: $< must hold the extension's files only, each a regular file" >&2; exit 1; }
 	xcrun safari-web-extension-converter \
 		--no-prompt \
 		--force \

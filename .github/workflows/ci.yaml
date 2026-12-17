@@ -62,7 +62,11 @@ jobs:
           npm run test
 
           sudo xcode-select -s /Applications/Xcode.app
-          make
+          # Like the release: the zips first, then the Safari pkg with no
+          # node_modules left, so nothing in it can run esbuild.
+          make zips
+          rm -rf node_modules
+          make safari-pkg
 
   # release.yaml runs web-ext only on a release, with the AMO
   # credentials. Install and start it the same way here, so a bump that
