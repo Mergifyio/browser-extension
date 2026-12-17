@@ -23,11 +23,13 @@ is no auto-compute.
    into the build (artifact names and manifest).
 3. Leave **discard** unticked and click **Run workflow**.
 
-The workflow builds and signs the three artifacts from the head of
-`main` on `macos-26` (Xcode is needed for the Safari `.pkg`). Then, as
-the release App, it creates the tag and the draft release, with the
-assets attached and notes auto-generated from the PRs merged since the
-last published release. Takes ~3 minutes. A run that fails leaves
+The workflow builds the three artifacts from the head of `main` on
+`macos-26` (Xcode is needed for the Safari `.pkg`): the zips in a job
+that holds no credential, then the Safari `.pkg` from its zip, signed in
+a job that runs no npm code. Then, as the release App, it creates the
+tag and the draft release, with the assets attached and notes
+auto-generated from the PRs merged since the last published release.
+Takes ~3 minutes. A run that fails leaves
 neither a tag nor a draft: run the workflow again with the same tag.
 
 ## Giving up a draft
@@ -104,8 +106,8 @@ Every credential is in one of the repository's **environments**
 (Settings → Environments), never in a repository or organization
 secret, which a workflow of any branch can read:
 
-- `release-signing`: the Apple signing identity stage 1 signs the build
-  with. Takes jobs of `main` only.
+- `release-signing`: the Apple signing identity stage 1 signs the
+  Safari `.pkg` with. Takes jobs of `main` only.
 - `release-tag`: the release App's key. Takes jobs of `main` only.
 - `stores`: the credentials stage 2 publishes with. Takes jobs of a
   version tag only.
@@ -127,7 +129,7 @@ a missing secret just fails that one store's job.
 | `BROWSER_EXT_MOZILLA_JWT_SECRET` | Firefox | AMO API secret (JWT secret) for that key. |
 | `BROWSER_EXT_APPLE_CONNECT_KEY_P8` | Safari | Base64 of the App Store Connect API key `AuthKey_ASA5Z72QVK.p8`. Generate with `base64 -i AuthKey_ASA5Z72QVK.p8 \| pbcopy`. |
 
-Stage 1 signs the build with the two secrets of `release-signing`:
+Stage 1 signs the Safari `.pkg` with the two secrets of `release-signing`:
 `BROWSER_EXT_APPLE_CERTIFICATE_P12` (base64 of a `.p12` holding the
 `Developer ID Application` + `Developer ID Installer` identities and
 their private keys) and `BROWSER_EXT_APPLE_CERTIFICATE_PASSWORD` (its
