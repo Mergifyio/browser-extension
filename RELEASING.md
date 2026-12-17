@@ -7,7 +7,8 @@ release **as a draft**, before the maintainer clicks Publish.
 
 Anyone who can push to the repository can release, with no approval.
 Only the release App, whose key the workflow reads on `main` alone,
-creates a tag, so a tag is always a commit of `main`.
+creates a tag, so a tag is always a commit of `main`, and a store gets
+only the files the workflow built from that commit.
 
 Versions are explicit semver (`X.Y.Z`). The web stores need
 monotonic version numbers, so pick the next version by hand; there
@@ -49,10 +50,14 @@ release App can delete it.
 4. Click **Publish release**.
 
 Publishing fires `release: published`, which runs the second half of
-the workflow. It first asserts the three assets are present, then
-pushes those exact reviewed bytes to the three stores from three
-independent jobs (no rebuild). The release is immutable from this
-point on.
+the workflow. It first asserts the three assets are present and are
+the ones stage 1 built from the tagged commit, from the build
+provenance stage 1 attests. Then it pushes those exact reviewed bytes
+to the three stores from three independent jobs (no rebuild). The
+release is immutable from this point on.
+
+So don't replace an asset of a draft: no store would get the release.
+Give the draft up and build it again.
 
 ## What publishing pushes to the stores
 
@@ -181,9 +186,11 @@ on *which* job went red.
 
 - **`assert artifacts attached` failed** — the release has no build
   artifacts, i.e. it was created outside the workflow (e.g. straight
-  from the Releases UI). The store jobs are gated on this assert, so
-  they didn't run. Release the next version: GitHub never takes the tag
-  of a published release again, even once the release is deleted.
+  from the Releases UI), or an artifact is not the one stage 1 built.
+  The store jobs are gated on this assert, so they didn't run. Re-run
+  the job if its log shows GitHub failed to answer. Otherwise release
+  the next version: GitHub never takes the tag of a published release
+  again, even once the release is deleted.
 - **A store job failed** (`publish to Chrome Web Store`, `publish to
   Firefox Add-ons (AMO)`, `notarize and staple the Safari pkg`) — the
   release itself is fine; only that one store didn't get the new
