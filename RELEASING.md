@@ -5,6 +5,10 @@ Two-stage flow keyed off the immutable-releases policy on
 locked. So the firefox/chrome/safari artifacts are attached to the
 release **as a draft**, before the maintainer clicks Publish.
 
+Anyone who can push to the repository can release, with no approval.
+Only the release App, whose key the workflow reads on `main` alone,
+creates a tag, so a tag is always a commit of `main`.
+
 Versions are explicit semver (`X.Y.Z`). The web stores need
 monotonic version numbers, so pick the next version by hand; there
 is no auto-compute.
@@ -12,19 +16,26 @@ is no auto-compute.
 ## Stage 1 — build the draft
 
 1. Go to **Actions** → **Release** → **Run workflow** (top right of
-   the workflow page).
+   the workflow page), on `main`: any other branch is refused.
 2. Enter **tag**: the semver version to release, e.g. `1.4.2`. It is
    used as the git tag, the release title, and the `VERSION` stamped
    into the build (artifact names and manifest).
-3. Leave **target_commitish** empty unless you're cherry-picking a
-   release commit off an older branch.
-4. Click **Run workflow**.
+3. Leave **discard** unticked and click **Run workflow**.
 
-The workflow builds and signs the three artifacts on `macos-26`
-(Xcode is needed for the Safari `.pkg`) and runs
-`gh release create <tag> --draft --generate-notes` to create the
-release with the assets attached and notes auto-generated from PRs
-merged since the previous tag. Takes ~10 minutes.
+The workflow builds and signs the three artifacts from the head of
+`main` on `macos-26` (Xcode is needed for the Safari `.pkg`). Then, as
+the release App, it creates the tag and the draft release, with the
+assets attached and notes auto-generated from the PRs merged since the
+last published release. Takes ~3 minutes. A run that fails leaves
+neither a tag nor a draft: run the workflow again with the same tag.
+
+## Giving up a draft
+
+Run the workflow again with the same **tag** and **discard** ticked. It
+deletes the draft and its tag, and refuses a published release. The
+version can then be released again, from a newer `main`. Deleting the
+draft in the Releases UI is not enough: its tag stays, and only the
+release App can delete it.
 
 ## Stage 2 — review and publish
 
@@ -82,10 +93,25 @@ token, a rejected version), the others still ship and the failed job
 goes red so you know exactly which store to retry. To retry a single
 store after a fix, re-run that one job from the Actions run.
 
-## Required store secrets
+## Required secrets
 
-These are repo **Actions secrets** (Settings → Secrets and variables →
-Actions). The release won't reach a store until its secrets are set;
+Every credential is in one of the repository's **environments**
+(Settings → Environments), never in a repository or organization
+secret, which a workflow of any branch can read:
+
+- `release-signing`: the Apple signing identity stage 1 signs the build
+  with. Takes jobs of `main` only.
+- `release-tag`: the release App's key. Takes jobs of `main` only.
+- `stores`: the credentials stage 2 publishes with. Takes jobs of a
+  version tag only.
+
+Set one with:
+
+```
+gh secret set <name> --repo Mergifyio/browser-extension --env <environment>
+```
+
+The release won't reach a store until its secrets are set in `stores`;
 a missing secret just fails that one store's job.
 
 | Secret | Used by | What it is |
@@ -96,7 +122,7 @@ a missing secret just fails that one store's job.
 | `BROWSER_EXT_MOZILLA_JWT_SECRET` | Firefox | AMO API secret (JWT secret) for that key. |
 | `BROWSER_EXT_APPLE_CONNECT_KEY_P8` | Safari | Base64 of the App Store Connect API key `AuthKey_ASA5Z72QVK.p8`. Generate with `base64 -i AuthKey_ASA5Z72QVK.p8 \| pbcopy`. |
 
-Stage 1 also signs the build with two more Apple secrets:
+Stage 1 signs the build with the two secrets of `release-signing`:
 `BROWSER_EXT_APPLE_CERTIFICATE_P12` (base64 of a `.p12` holding the
 `Developer ID Application` + `Developer ID Installer` identities and
 their private keys) and `BROWSER_EXT_APPLE_CERTIFICATE_PASSWORD` (its
@@ -142,13 +168,11 @@ rather not re-run it), the original manual paths still work:
 
 ## Do not
 
-- **Don't click "Draft a new release" in the Releases UI.** That
-  path creates a draft without the build artifacts; once you publish
-  it the release is immutable and the stage-2 assertion will fail. To
-  recover you'd have to delete the release and re-run stage 1 with the
-  same tag.
-- **Don't run `gh release create` from your laptop.** The workflow
-  does this so the artifacts are built and signed reproducibly on CI.
+- **Don't click "Draft a new release" in the Releases UI**, nor run
+  `gh release create` from your laptop. GitHub refuses to publish a
+  release whose tag the release App did not create, and one published
+  on a tag it did create has no build artifacts: it is immutable, so
+  its version is lost.
 
 ## If stage 2 fails
 
@@ -158,8 +182,8 @@ on *which* job went red.
 - **`assert artifacts attached` failed** — the release has no build
   artifacts, i.e. it was created outside the workflow (e.g. straight
   from the Releases UI). The store jobs are gated on this assert, so
-  they didn't run. Delete the release and re-run stage 1 with the same
-  tag.
+  they didn't run. Release the next version: GitHub never takes the tag
+  of a published release again, even once the release is deleted.
 - **A store job failed** (`publish to Chrome Web Store`, `publish to
   Firefox Add-ons (AMO)`, `notarize and staple the Safari pkg`) — the
   release itself is fine; only that one store didn't get the new

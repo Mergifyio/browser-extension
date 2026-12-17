@@ -11,14 +11,18 @@ name: Release
 # prepare stage runs from `workflow_dispatch` instead — the
 # maintainer drives it from the Actions UI.
 #
-# Stage 1 — prepare-draft (`workflow_dispatch`):
+# Stage 1 — draft (`workflow_dispatch`, on main only):
 #   Maintainer opens Actions → "Release" → "Run workflow" → enters an
 #   explicit semver `tag` (e.g. `1.4.2`). The workflow builds and
 #   signs the three artifacts (`mergify-firefox-<tag>.zip`,
 #   `mergify-chrome-<tag>.zip`, `mergify-safari-<tag>.pkg`) on
-#   `macos-26` (Xcode is needed for the Safari `.pkg`) and creates the
-#   GitHub Release as a *draft* with all three assets attached and
-#   notes auto-generated from the commit log via `--generate-notes`.
+#   `macos-26` (Xcode is needed for the Safari `.pkg`). Then, as the
+#   release App, it creates the tag and the GitHub Release as a *draft*
+#   with all three assets attached and notes auto-generated from the
+#   commit log. The tag comes before the draft because only the App may
+#   create one: publishing a draft without a tag would create it as the
+#   maintainer, which GitHub refuses. Running it again with `discard`
+#   deletes a draft given up, and its tag.
 #
 # Stage 2 — publish (`release: published`):
 #   Maintainer goes to Releases, reviews the draft (notes + asset
@@ -47,6 +51,11 @@ name: Release
 #   others, and a red job flags exactly which store needs a manual
 #   retry. The release is immutable from this point on.
 #
+# Each credential is in an environment: `release-signing` (the Apple
+# signing identity) and `release-tag` (the release App's key) take jobs
+# of main only, `stores` (the stores' credentials) jobs of a version tag
+# only. No other branch's copy of this workflow reads any of them.
+#
 # Store pushes only ever fire on Publish (never on the draft-building
 # dispatch stage) and only for full releases (pre-releases are
 # skipped), so a draft never reaches a public store — the human
@@ -65,14 +74,13 @@ on:
           artifact names and the manifest).
         required: true
         type: string
-      target_commitish:
+      discard:
         description: |
-          Branch or full commit SHA to build and tag. Defaults to
-          the branch the workflow runs from — keep as-is unless
-          you're cherry-picking a release commit off an older line.
+          Give up this tag's draft: delete the draft and the tag
+          instead of building them.
         required: false
-        type: string
-        default: ''
+        type: boolean
+        default: false
   release:
     types: [published]
 
@@ -86,63 +94,51 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # ---------------- Stage 1: prepare draft ----------------
+  # ---------------- Stage 1: build the draft, or discard it ----------------
 
-  prepare-draft:
-    name: build artifacts and create draft release
+  check-tag:
+    name: check the tag
     if: github.event_name == 'workflow_dispatch'
-    runs-on: macos-26
+    runs-on: ubuntu-26.04
     permissions:
-      # `gh release create` writes the release.
-      contents: write
+      contents: read
     steps:
-      # Validate the tag shape before the ~10 min build so a typo
-      # fails in seconds. `gh release create` would accept any string,
-      # so the check lives here; the value also flows into artifact
-      # names and the manifest, where garbage would be silently baked
-      # into a shipped build.
-      - name: Validate tag
+      # The tag also ends up in the artifact names and the manifest, so a
+      # typo has to fail here, before the build.
+      - name: Check the tag
         env:
-          INPUT_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          DISCARD: ${{ inputs.discard }}
         shell: bash
         run: |
           set -euo pipefail
-          if ! [[ "${INPUT_TAG}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::tag '${INPUT_TAG}' doesn't match the X.Y.Z semver shape"
+          if [ "${GITHUB_REF}" != refs/heads/main ]; then
+            echo "::error::a release is built from main: run this workflow from main, not ${GITHUB_REF}"
+            exit 1
+          fi
+          if ! [[ "${TAG}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::tag '${TAG}' doesn't match the X.Y.Z semver shape"
+            exit 1
+          fi
+          if [ "${DISCARD}" != true ] && gh api "repos/${GH_REPO}/git/ref/tags/${TAG}" --silent 2> /dev/null; then
+            echo "::error::tag ${TAG} exists already: release another version, or run this workflow with discard ticked if its draft was given up"
             exit 1
           fi
 
+  build-artifacts:
+    name: build and sign the artifacts
+    needs: check-tag
+    if: ${{ !inputs.discard }}
+    runs-on: macos-26
+    environment: release-signing
+    permissions:
+      contents: read
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          # Build the commit the release will tag. Without `ref:`,
-          # `make` would build the dispatch branch while the tag went
-          # on `target_commitish`.
-          ref: ${{ inputs.target_commitish || github.ref }}
-          # `--generate-notes` needs full history to walk back to the
-          # previous tag.
-          fetch-depth: 0
-          fetch-tags: true
-          # The job holds `contents: write`; don't leave that token in
-          # .git/config for `npm ci` and `make` to read. `gh release
-          # create` gets its own through GH_TOKEN.
           persist-credentials: false
-
-      # `gh release create` reuses a tag that already exists, wherever
-      # it points, so the draft would carry assets built from another
-      # commit. Fail before the build instead.
-      - name: Check an existing tag points at the build commit
-        env:
-          INPUT_TAG: ${{ inputs.tag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if tagged=$(git rev-parse -q --verify "refs/tags/${INPUT_TAG}^{commit}"); then
-            head=$(git rev-parse HEAD)
-            if [ "${tagged}" != "${head}" ]; then
-              echo "::error::tag '${INPUT_TAG}' already exists at ${tagged}, not at the build commit ${head}"
-              exit 1
-            fi
-          fi
 
       # .nvmrc sets Node for CI and every release job, so the release
       # builds with the toolchain the pull requests were tested with.
@@ -153,12 +149,11 @@ jobs:
       # `npm ci` installs esbuild at the version and integrity hash that
       # package-lock.json pins, and runs before the certificate import.
       # `--ignore-scripts` keeps every dependency's install script from
-      # running in a job that holds `contents: write` and, later, the
-      # signing identity; esbuild doesn't need its postinstall, since
-      # its launcher finds the binary in the `@esbuild/darwin-*`
-      # optional package. The Makefile refuses to build without
-      # node_modules/.bin/esbuild rather than letting `npx` fetch an
-      # unpinned one.
+      # running in a job that later holds the signing identity; esbuild
+      # doesn't need its postinstall, since its launcher finds the binary
+      # in the `@esbuild/darwin-*` optional package. The Makefile refuses
+      # to build without node_modules/.bin/esbuild rather than letting
+      # `npx` fetch an unpinned one.
       - name: Install dependencies
         run: |
           npm ci --ignore-scripts
@@ -188,47 +183,16 @@ jobs:
         run: |
           make
 
-      - name: Create draft release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          # Read inputs via env, not `${{ }}` interpolation, so a tag
-          # value containing shell metacharacters can't break out of
-          # the script. With direct interpolation,
-          # `inputs.tag = "foo'; rm -rf /; '"` would render the script
-          # as runnable injected commands; through env they reach bash
-          # as plain string values.
-          INPUT_TAG: ${{ inputs.tag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          # Build the gh argument list as an array — keeps each element
-          # a single argv slot regardless of the value's contents.
-          args=(
-              "${INPUT_TAG}"
-              --draft
-              --generate-notes
-              --title "${INPUT_TAG}"
-          )
-          # Tag the commit that was checked out and built. Passing
-          # `target_commitish` through would leave the tag free to land
-          # elsewhere if that branch moved during the build, and with no
-          # `--target` gh tags the default branch, not the dispatch one.
-          args+=(--target "$(git rev-parse HEAD)")
-          # `--draft` keeps the release mutable until the maintainer
-          # clicks Publish. `--generate-notes` builds a changelog from
-          # PRs merged since the previous tag — overridable in the UI
-          # before publish if needed. Asset names are deterministic
-          # from the tag, so list them explicitly rather than glob.
-          gh release create "${args[@]}" \
-            "mergify-firefox-${INPUT_TAG}.zip" \
-            "mergify-chrome-${INPUT_TAG}.zip" \
-            "mergify-safari-${INPUT_TAG}.pkg"
-
-          url=$(gh release view "${INPUT_TAG}" --json url --jq .url)
-          echo
-          echo "Draft release created: ${url}"
-          echo "Review the draft and click Publish in the Releases UI to ship."
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: release-assets
+          path: |
+            mergify-firefox-${{ inputs.tag }}.zip
+            mergify-chrome-${{ inputs.tag }}.zip
+            mergify-safari-${{ inputs.tag }}.pkg
+          if-no-files-found: error
+          # Anyone can download it, and the draft holds the files from here on.
+          retention-days: 1
 
       # Remove the decoded certificate and the build keychain whatever
       # happened above, so nothing that runs later on this runner finds
@@ -240,6 +204,132 @@ jobs:
         run: |
           rm -f certificate.p12
           security delete-keychain build.keychain 2>/dev/null || true
+
+  # Apart from the build, so that no build tool runs where the App's key is.
+  draft-release:
+    name: create the tag and the draft release
+    needs: build-artifacts
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment: release-tag
+    # It writes with the App's token only.
+    permissions: {}
+    env:
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: release-assets
+
+      - name: Mint the release App's token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Create the tag
+        id: tag
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # GitHub takes several drafts of one tag, and lists them only to a token that can push.
+          if [ -n "$(gh api --paginate "repos/${GH_REPO}/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | .id')" ]; then
+            echo "::error::a release of ${TAG} exists, a draft maybe: publish it, or run this workflow with discard ticked"
+            exit 1
+          fi
+          if ! gh api "repos/${GH_REPO}/git/refs" -f ref="refs/tags/${TAG}" -f sha="${GITHUB_SHA}" --silent; then
+            # GitHub refuses an App without the workflows permission a tag on
+            # a commit whose workflow files are at the head of no branch.
+            echo "::error::GitHub refused tag ${TAG} at ${GITHUB_SHA}: if main changed a file under .github/workflows/ during this run, run the workflow again"
+            exit 1
+          fi
+
+      - name: Create the draft release
+        id: draft
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # GitHub starts the notes from the previous tag, published or not.
+          previous=$(gh api "repos/${GH_REPO}/releases/latest" --jq .tag_name)
+          # Asset names are deterministic from the tag, so list them
+          # explicitly rather than glob.
+          url=$(gh release create "${TAG}" \
+            --draft \
+            --title "${TAG}" \
+            --generate-notes \
+            --notes-start-tag "${previous}" \
+            "mergify-firefox-${TAG}.zip" \
+            "mergify-chrome-${TAG}.zip" \
+            "mergify-safari-${TAG}.pkg")
+          echo "Draft release created: ${url}"
+          echo "Review the draft and click Publish in the Releases UI to ship."
+
+      - name: Delete the tag of a draft that failed
+        if: always() && steps.tag.outcome == 'success' && steps.draft.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          releases=$(gh api --paginate "repos/${GH_REPO}/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == env.TAG) | "\(.id) \(.draft)"')
+          if grep -q ' false$' <<<"${releases}"; then
+            echo "::error::${TAG} is published: only a draft can be discarded"
+            exit 1
+          fi
+          # Drafts first: while one is left, so is the tag, which stops a second build of the version.
+          while read -r id _; do
+            [ -z "${id}" ] || gh api --method DELETE "repos/${GH_REPO}/releases/${id}"
+          done <<<"${releases}"
+          if gh api "repos/${GH_REPO}/git/ref/tags/${TAG}" --silent 2> /dev/null; then
+            gh api --method DELETE "repos/${GH_REPO}/git/refs/tags/${TAG}"
+          fi
+
+  discard-draft:
+    name: delete the draft release and its tag
+    needs: check-tag
+    if: inputs.discard
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    environment: release-tag
+    permissions: {}
+    steps:
+      - name: Mint the release App's token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
+      - name: Delete the draft and the tag
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          releases=$(gh api --paginate "repos/${GH_REPO}/releases?per_page=100" \
+            --jq '.[] | select(.tag_name == env.TAG) | "\(.id) \(.draft)"')
+          if grep -q ' false$' <<<"${releases}"; then
+            echo "::error::${TAG} is published: only a draft can be discarded"
+            exit 1
+          fi
+          # Drafts first: while one is left, so is the tag, which stops a second build of the version.
+          while read -r id _; do
+            [ -z "${id}" ] || gh api --method DELETE "repos/${GH_REPO}/releases/${id}"
+          done <<<"${releases}"
+          if gh api "repos/${GH_REPO}/git/ref/tags/${TAG}" --silent 2> /dev/null; then
+            gh api --method DELETE "repos/${GH_REPO}/git/refs/tags/${TAG}"
+          fi
 
   # ---------------- Stage 2: assert on publish ----------------
 
@@ -275,14 +365,14 @@ jobs:
             cat <<EOF >&2
           ::error::Release $TAG is missing assets: ${missing[*]}
 
-          Artifacts are attached by the 'prepare-draft' job, which runs from
-          Actions → "Release" → "Run workflow". Did you create this release
-          through the Releases UI directly instead? That path doesn't attach
-          the build artifacts, and the release is now immutable so they can't
-          be backfilled.
+          Artifacts are attached by the 'draft-release' job, which runs from
+          Actions → "Release" → "Run workflow". This release was published
+          some other way, and it is now immutable: its artifacts can't be
+          added, and its version can't be released again even once it is
+          deleted.
 
-          Recovery: delete this release, then re-create it via Actions →
-          "Release" → "Run workflow" with the same tag.
+          Recovery: release the next version via Actions → "Release" →
+          "Run workflow".
           EOF
             exit 1
           fi
@@ -302,6 +392,7 @@ jobs:
     if: github.event_name == 'release' && github.event.action == 'published' && github.event.release.prerelease == false
     # The workload identity provider admits a GitHub-hosted runner only.
     runs-on: ubuntu-26.04
+    environment: stores
     # No longer than the access token below lives.
     timeout-minutes: 10
     permissions:
@@ -405,6 +496,7 @@ jobs:
     needs: assert-assets-present
     if: github.event_name == 'release' && github.event.action == 'published' && github.event.release.prerelease == false
     runs-on: ubuntu-26.04
+    environment: stores
     permissions:
       contents: read
     steps:
@@ -471,14 +563,14 @@ jobs:
     if: github.event_name == 'release' && github.event.action == 'published' && github.event.release.prerelease == false
     # macOS runner: notarytool/stapler ship with Xcode, not on Linux.
     runs-on: macos-26
+    environment: stores
     permissions:
       contents: read
     steps:
-      # Check out at the release tag so publish-safari-extension.sh is the
-      # exact version that shipped, not whatever is on the default branch.
+      # By commit: given the tag's name, checkout takes a branch of that name first.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Install the App Store Connect API key
