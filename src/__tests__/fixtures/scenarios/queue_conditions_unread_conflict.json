@@ -1,0 +1,188 @@
+{
+    "description": "A queue request whose queue conditions need no conflict with the base branch, before Mergify has read that conflict: it reads it once the other conditions match, and until it answers the condition is unmet with what it waits on in its explanations. Each state is shown on the Overview page's summary card, its payload in the status comment and in the Mergify Merge Queue check.",
+    "payload": {
+        "version": 1,
+        "state": "waiting",
+        "queue_rule_name": null,
+        "queued_at": null,
+        "estimated_time_of_merge": null,
+        "speculative_check_pr": null
+    },
+    "scenarios": [
+        {
+            "name": "a conflict Mergify is checking, the other conditions met",
+            "page": {
+                "era": "github_dom_2026_11",
+                "file": "github_pr_cancelled_request_overview"
+            },
+            "row": "default",
+            "checkTitle": "Waiting for queue conditions to match",
+            "payload": {
+                "required_conditions": [
+                    {
+                        "description": "any of",
+                        "match": true,
+                        "subconditions": [
+                            {
+                                "description": "all of",
+                                "match": true,
+                                "subconditions": [
+                                    {
+                                        "description": "#approved-reviews-by >= 1",
+                                        "match": true,
+                                        "subconditions": []
+                                    },
+                                    {
+                                        "description": "check-success = ci",
+                                        "match": true,
+                                        "subconditions": []
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "description": "-closed",
+                        "match": true,
+                        "subconditions": []
+                    },
+                    {
+                        "description": "-conflict",
+                        "match": false,
+                        "subconditions": [],
+                        "explanations": [
+                            "Mergify is checking whether the pull request conflicts with its base branch"
+                        ]
+                    },
+                    {
+                        "description": "-draft",
+                        "match": true,
+                        "subconditions": []
+                    }
+                ]
+            },
+            "shows": [
+                "Waiting for queue conditions",
+                "checking for conflicts with the base branch",
+                "Mergify is checking whether the pull request conflicts with its base branch"
+            ]
+        },
+        {
+            "name": "a conflict checked once an approval is given",
+            "page": {
+                "era": "github_dom_2026_11",
+                "file": "github_pr_cancelled_request_overview"
+            },
+            "row": "default",
+            "checkTitle": "Waiting for queue conditions to match",
+            "payload": {
+                "required_conditions": [
+                    {
+                        "description": "any of",
+                        "match": false,
+                        "subconditions": [
+                            {
+                                "description": "all of",
+                                "match": false,
+                                "subconditions": [
+                                    {
+                                        "description": "#approved-reviews-by >= 1",
+                                        "match": false,
+                                        "subconditions": []
+                                    },
+                                    {
+                                        "description": "check-success = ci",
+                                        "match": true,
+                                        "subconditions": []
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "description": "-closed",
+                        "match": true,
+                        "subconditions": []
+                    },
+                    {
+                        "description": "-conflict",
+                        "match": false,
+                        "subconditions": [],
+                        "explanations": [
+                            "Checked once the other conditions match"
+                        ]
+                    },
+                    {
+                        "description": "-draft",
+                        "match": true,
+                        "subconditions": []
+                    }
+                ]
+            },
+            "shows": [
+                "Waiting for queue conditions",
+                "1 approval missing",
+                "Checked once the other conditions match"
+            ]
+        },
+        {
+            "name": "a conflict checked once the other conditions match, beside files the rule is not about",
+            "page": {
+                "era": "github_dom_2026_11",
+                "file": "github_pr_cancelled_request_overview"
+            },
+            "row": "default",
+            "checkTitle": "Waiting for queue conditions to match",
+            "payload": {
+                "required_conditions": [
+                    {
+                        "description": "any of",
+                        "match": false,
+                        "subconditions": [
+                            {
+                                "description": "all of",
+                                "match": false,
+                                "subconditions": [
+                                    {
+                                        "description": "files ~= ^docs/",
+                                        "match": false,
+                                        "subconditions": []
+                                    },
+                                    {
+                                        "description": "#approved-reviews-by >= 1",
+                                        "match": true,
+                                        "subconditions": []
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "description": "-closed",
+                        "match": true,
+                        "subconditions": []
+                    },
+                    {
+                        "description": "-conflict",
+                        "match": false,
+                        "subconditions": [],
+                        "explanations": [
+                            "Checked once the other conditions match"
+                        ]
+                    },
+                    {
+                        "description": "-draft",
+                        "match": true,
+                        "subconditions": []
+                    }
+                ]
+            },
+            "shows": [
+                "Queue conditions can't match",
+                "files outside the rule",
+                "No conflict with the base branch",
+                "Checked once the other conditions match"
+            ]
+        }
+    ]
+}

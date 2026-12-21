@@ -35,7 +35,9 @@ const _str = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
 const _time = (v) => (_str(v) && !Number.isNaN(Date.parse(v)) ? v : null);
 const _obj = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
 
-function _names(v) {
+// A payload list of strings, each trimmed, the blank ones dropped; null for
+// none.
+export function readStrings(v) {
     if (!Array.isArray(v)) return null;
     const names = v.map(_str).filter(Boolean);
     return names.length > 0 ? names : null;
@@ -79,7 +81,7 @@ export function readQueueDetail(payload) {
     const freeze = _obj(payload.freeze);
     const pause = _obj(payload.pause);
     const reason = _obj(payload.dequeue_reason);
-    const failedChecks = _names(reason.checks);
+    const failedChecks = readStrings(reason.checks);
     const detail = {
         step: STEPS.has(payload.step) ? payload.step : null,
         batch:

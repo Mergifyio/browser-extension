@@ -56,13 +56,17 @@ const base64Url = (json) =>
     Buffer.from(JSON.stringify(json)).toString("base64url");
 
 const html = (body) => ({ contentType: "text/html", body });
+const json = (value) => ({
+    contentType: "application/json",
+    body: JSON.stringify(value),
+});
 
 // What github.com answers the extension on the scenario's page, by path, for
 // a request of that path to read: the recorded page, the pull request's
 // checks page linking the Mergify Merge Queue check run, that run with the
-// payload in its summary, and, when the page has one, the status comment's
-// source carrying the payload too. Any other path is not part of the
-// scenario.
+// payload in its summary, the merge box's checks, none running or failed,
+// and, when the page has one, the status comment's source carrying the
+// payload too. Any other path is not part of the scenario.
 function githubAnswers(scenario) {
     const { page, checkTitle, payload } = scenario;
     const pullPath = new URL(page.path, "https://github.com").pathname;
@@ -80,6 +84,7 @@ function githubAnswers(scenario) {
         [`${repositoryPath}/runs/${MERGE_QUEUE_CHECK_RUN_ID}`]: html(
             `<h2>${escapeHtml(checkTitle)}</h2><div class="markdown-body"><p dir="auto"><span itemprop="mergify.v1.${base64Url(payload)}"></span></p></div>`,
         ),
+        [`${pullPath}/page_data/status_checks`]: json({ statusChecks: [] }),
     };
     if (page.statusCommentId) {
         const source = `<!---\nDO NOT EDIT\n-*- Mergify Payload -*-\n${JSON.stringify(payload)}\n-*- Mergify Payload End -*-\n-->`;

@@ -34,13 +34,18 @@ const READY_TITLE = "Merge queue is ready";
 // A payload condition from a compact spec: a leaf is a string, a group is
 // [header, ...children]. "✓" first marks a match; a header is "all of",
 // "any of" or "not", with an optional " [note]" for a payload that names its
-// groups.
+// groups. A leaf's " 💬 <text>" are its explanations, as the engine's comment
+// writes them after the condition.
 function payloadNode(spec) {
     const head = typeof spec === "string" ? spec : spec[0];
     const match = head.startsWith("✓");
     const text = match ? head.slice(1) : head;
-    if (typeof spec === "string")
-        return { description: text, match, subconditions: [] };
+    if (typeof spec === "string") {
+        const [description, ...explanations] = text.split(" 💬 ");
+        const leaf = { description, match, subconditions: [] };
+        if (explanations.length > 0) leaf.explanations = explanations;
+        return leaf;
+    }
     const m = /^(all of|any of|not)(?: \[(.*)\])?$/.exec(text);
     const node = {
         description: m ? m[1] : text,
@@ -76,6 +81,13 @@ function checkPage(requiredConditions, { title = WAITING_TITLE } = {}) {
 }
 
 const REQUIREMENTS = ["✓-closed", "✓-conflict", "✓-draft"];
+
+// What the engine says of a `-conflict` it has not read yet: Mergify has not
+// answered it, or reads it once the conditions beside it match.
+const UNANSWERED_CONFLICT =
+    "-conflict 💬 Mergify is checking whether the pull request conflicts with its base branch";
+const UNNEEDED_CONFLICT =
+    "-conflict 💬 Checked once the other conditions match";
 
 // The engine's top level: the "any of" over the queue rules, then the
 // requirements every rule shares.
@@ -187,7 +199,24 @@ describe("parseQueueConditionsPage", () => {
             label: "#changes-requested-reviews-by = 0",
             desc: "",
             children: [],
+            explanations: [],
         });
+    });
+
+    test("reads what an unmet condition waits on, when the payload says", () => {
+        const [conflict, draft] = parsed(
+            entry(
+                [rule("✓label = a")],
+                ["✓-closed", UNNEEDED_CONFLICT, "-draft"],
+            ),
+        ).entry.slice(2);
+
+        expect(conflict).toMatchObject({
+            label: "-conflict",
+            match: false,
+            explanations: ["Checked once the other conditions match"],
+        });
+        expect(draft.explanations).toEqual([]);
     });
 
     test("keeps quotes, accents and angle brackets byte for byte", () => {
@@ -418,6 +447,42 @@ describe("conditionsVerdict", () => {
             state: "blocked",
             summary: "conflicts with the base branch",
         });
+    });
+
+    test("a conflict Mergify has not read yet waits, and is missing only when nothing else is", () => {
+        const unanswered = ["✓-closed", UNANSWERED_CONFLICT, "✓-draft"];
+        const unneeded = ["✓-closed", UNNEEDED_CONFLICT, "✓-draft"];
+        expect(verdict([rule("✓label = a")], {}, unanswered)).toEqual({
+            state: "waiting",
+            summary: "checking for conflicts with the base branch",
+        });
+        expect(verdict([rule("label = a")], {}, unneeded)).toEqual({
+            state: "waiting",
+            summary: "1 label missing",
+        });
+        expect(verdict([rule("files ~= ^docs/")], {}, unneeded)).toEqual({
+            state: "blocked",
+            summary: "files outside the rule",
+        });
+    });
+
+    test("an unread conflict beside the Merge Protections check is not what is missing", () => {
+        const protections = [
+            "any of",
+            "check-success = @mergify/Mergify Merge Protections",
+            "check-neutral = @mergify/Mergify Merge Protections",
+            "check-skipped = @mergify/Mergify Merge Protections",
+        ];
+        const unmet = {
+            state: "waiting",
+            summary: "Some queue conditions are unmet",
+        };
+        expect(
+            verdict([rule("✓label = a")], {}, [protections, UNNEEDED_CONFLICT]),
+        ).toEqual(unmet);
+        expect(
+            verdict([rule("✓label = a", protections)], {}, [UNNEEDED_CONFLICT]),
+        ).toEqual(unmet);
     });
 
     test("a failed check another option can stand in for still waits", () => {
@@ -695,6 +760,41 @@ describe("buildQueueConditionsTree", () => {
                 tree([rule("✓label = queue")], {}, ["✓-closed", "-conflict"]),
             )[0],
         ).toBe("leaf failed No conflict with the base branch");
+    });
+
+    test("a condition the engine explains waits on what it says, written under it", () => {
+        const drawn = tree(
+            [
+                rule(
+                    "✓label = queue",
+                    "github-review-approved 💬 Waiting on 1 unresolved review thread",
+                ),
+            ],
+            {},
+            ["✓-closed", UNANSWERED_CONFLICT],
+        );
+
+        expect(treeRows(drawn)).toEqual([
+            "leaf todo No conflict with the base branch",
+            "rule todo",
+            "leaf todo github-review-approved",
+            "met Labeled queue",
+        ]);
+        expect(
+            Array.from(
+                drawn.querySelectorAll("[data-mergify-tree-explanation]"),
+                (line) => line.textContent,
+            ),
+        ).toEqual([
+            "Mergify is checking whether the pull request conflicts with its base branch",
+            "Waiting on 1 unresolved review thread",
+        ]);
+        expect(
+            drawn.querySelector('[data-mergify-tree-leaf][title^="-conflict"]')
+                .title,
+        ).toBe(
+            "-conflict\nMergify is checking whether the pull request conflicts with its base branch",
+        );
     });
 
     test("returns null when the check carried no tree", () => {

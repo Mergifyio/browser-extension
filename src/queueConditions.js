@@ -9,7 +9,7 @@
 // takes no room, no focus and no place in the accessibility tree. Nothing here
 // reads the summary's text.
 
-import { readQueueRequestHold } from "./queueDetail.js";
+import { readQueueRequestHold, readStrings } from "./queueDetail.js";
 
 const PAYLOAD_ATTRIBUTE_PREFIX = "mergify.v1.";
 
@@ -102,7 +102,10 @@ export function parseRequiredConditions(nodes) {
 // A payload condition as the tree draws it. `description` holds the
 // engine's label: the condition itself, or "all of" / "any of" / "not" for
 // a group. An optional `note` names a group ("📌 queue conditions of queue
-// rule `default`"), when the payload carries it.
+// rule `default`"), when the payload carries it. `explanations` says what an
+// unmet condition waits on, in the engine's words ("Checked once the other
+// conditions match"): empty when the payload carries none, as an engine
+// older than the field writes it.
 function _toNode(condition) {
     const children = Array.isArray(condition.subconditions)
         ? condition.subconditions.map(_toNode)
@@ -122,6 +125,7 @@ function _toNode(condition) {
         label,
         desc: typeof condition.note === "string" ? condition.note : "",
         children,
+        explanations: readStrings(condition.explanations) ?? [],
     };
 }
 
