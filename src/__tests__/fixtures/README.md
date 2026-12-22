@@ -113,8 +113,9 @@ enrolls with no test-code changes.
 What github.com answers on a scenario's page (`githubAnswers`): the recorded
 page at its path, the pull request's checks page linking the Mergify Merge
 Queue check run, that run under its title with the payload in its summary,
-and, when the page has a status comment, that comment's source with the
-payload. Any other path is a 404, which fails the scenario's test.
+the checks the merge box lists, none of them running or failed, and, when the
+page has a status comment, that comment's source with the payload. Any other
+path is a 404, which fails the scenario's test.
 
 Scenarios are public like every fixture: a state names nothing but the sandbox
 page it is recorded on and what Mergify writes about it, never a private

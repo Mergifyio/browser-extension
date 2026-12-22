@@ -63,7 +63,12 @@ describe.each(listScenarios().map((scenario) => [scenario.set, scenario]))(
                 requested.push(pathname);
                 const answer = answers[pathname];
                 return answer
-                    ? { ok: true, status: 200, text: async () => answer.body }
+                    ? {
+                          ok: true,
+                          status: 200,
+                          text: async () => answer.body,
+                          json: async () => JSON.parse(answer.body),
+                      }
                     : { ok: false, status: 404, text: async () => "" };
             });
         });

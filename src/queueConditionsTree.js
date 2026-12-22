@@ -248,10 +248,20 @@ function _fixedFailure(label) {
     );
 }
 
+// A `-conflict` Mergify has not read yet. The engine explains a `-conflict`
+// only to say why it is not read: one it read carries no explanation.
+function _unreadConflict(node) {
+    return /^-conflict$/.test(node.label) && node.explanations.length > 0;
+}
+
 function _leafMark(node, states) {
     if (node.match) return "met";
     const state = _checkState(node.label, states);
-    if (state === "failed" || _fixedFailure(node.label)) return "failed";
+    if (
+        state === "failed" ||
+        (_fixedFailure(node.label) && !_unreadConflict(node))
+    )
+        return "failed";
     if (state === "running") return "running";
     return "todo";
 }
@@ -318,11 +328,30 @@ function _text(content, css = "") {
     return span;
 }
 
-// One condition: its mark, its words, the raw condition in the tooltip.
+// One condition: its mark, its words, the raw condition in the tooltip, and
+// under it what it waits on when the engine says.
 function _leafRow(node, states) {
+    const row = _conditionRow(node, states);
+    if (node.explanations.length === 0) return row;
+    const wrap = document.createElement("div");
+    wrap.style.cssText = "display:flex;flex-direction:column;min-width:0;";
+    wrap.appendChild(row);
+    for (const explanation of node.explanations) {
+        const line = document.createElement("div");
+        line.setAttribute("data-mergify-tree-explanation", "");
+        // Under the words, past the mark and its gap; wrapped, not cut off.
+        line.style.cssText =
+            "margin-top:-4px;padding:0 0 4px 24px;font-size:12px;line-height:18px;color:var(--fgColor-muted, #59636e);overflow-wrap:anywhere;";
+        line.textContent = explanation;
+        wrap.appendChild(line);
+    }
+    return wrap;
+}
+
+function _conditionRow(node, states) {
     const row = _row();
     row.setAttribute("data-mergify-tree-leaf", _leafMark(node, states));
-    row.title = node.label;
+    row.title = [node.label, ...node.explanations].join("\n");
     row.appendChild(_mark(_leafMark(node, states)));
     const words = humanCondition(node.label);
     if (words) {
@@ -694,8 +723,10 @@ export function conditionsVerdict(conditions) {
     const { states, requirements, rules } = layout;
     const shared = requirements.filter((n) => !isProtectionsCheckGroup(n));
     const closest = rules[0]?.node;
+    // The Merge Protections check counts for nothing, but is missing all the
+    // same.
     const items = [
-        ...shared,
+        ...requirements,
         ...(closest && !closest.match
             ? closest.op === "and"
                 ? closest.children.filter((c) => !c.match)
@@ -796,16 +827,25 @@ function _optionsText(node) {
 
 // An "all of" group (a merge protection, say) counts by its own missing
 // conditions; an "any of" as one, named when it has two options, else as a
-// failure, a running check or one condition by what keeps it out.
+// failure, a running check or one condition by what keeps it out. A conflict
+// Mergify has not read yet counts only when nothing else is missing: it is
+// read once the conditions beside it match.
 function _missingCounts(items, states) {
     const counts = new Map();
     const required = new Map();
     const named = [];
+    let unreadConflict = false;
+    let othersMissing = false;
     const count = (item) => {
         if (item.op === "and") {
             for (const child of item.children) if (!child.match) count(child);
             return;
         }
+        if (item.op === "leaf" && _unreadConflict(item)) {
+            unreadConflict = true;
+            return;
+        }
+        othersMissing = true;
         if (isProtectionsCheckGroup(item)) return;
         let kind;
         if (item.op === "leaf") kind = _missingKind(item, states);
@@ -833,6 +873,8 @@ function _missingCounts(items, states) {
             );
     };
     for (const item of items) count(item);
+    if (unreadConflict && !othersMissing)
+        return ["checking for conflicts with the base branch"];
     return [
         ...MISSING_PHRASES.filter(([key]) => counts.has(key)).map(
             ([key, phrase]) => phrase(counts.get(key), required.get(key)),
