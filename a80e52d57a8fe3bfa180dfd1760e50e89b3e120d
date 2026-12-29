@@ -1,1 +1,6 @@
-Address review: a kept queue state is matched on repository and number, not the number alone; tests for the card and the merge box
+Revision history for #1112:
+
+rev 2 (content) 2026-12-29 20:46 UTC — Address review: a kept queue state is matched on repository and number, not the number alone; tests for the card and the merge box
+rev 1 (initial) 2026-12-29 20:46 UTC
+
+<!-- mergify-revision-data: {"schema_version":1,"pull_number":1112,"entries":[{"number":1,"change_type":"initial","old_sha":null,"new_sha":"5ec034bb447a0f719a8859a5e44cff65ed7f7433","timestamp_iso":"2026-12-29T20:46:16Z","reason":"","replay_sha":null,"compare_url":null},{"number":2,"change_type":"content","old_sha":"5ec034bb447a0f719a8859a5e44cff65ed7f7433","new_sha":"a80e52d57a8fe3bfa180dfd1760e50e89b3e120d","timestamp_iso":"2026-12-29T20:46:16Z","reason":"Address review: a kept queue state is matched on repository and number, not the number alone; tests for the card and the merge box","replay_sha":null,"compare_url":"https://github.com/Mergifyio/browser-extension/compare/5ec034bb447a0f719a8859a5e44cff65ed7f7433...a80e52d57a8fe3bfa180dfd1760e50e89b3e120d"}]} -->
