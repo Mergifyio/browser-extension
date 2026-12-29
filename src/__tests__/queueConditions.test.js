@@ -1197,68 +1197,6 @@ describe("merge-box conditions row", () => {
         ).toEqual(["merged", "SECTION", "DIV"]);
     });
 
-    test("in the Overview page's summary card, goes right above Mergify's row, one rule between them", async () => {
-        document.body.innerHTML =
-            '<div class="Card__hashed"><section aria-label="Recommended action"></section><div><section aria-label="Merge status"></section></div><div data-mergify-merge-box-row="default" class="border-top">Mergify</div></div>';
-        // Primer's utility, as the page serves it.
-        document.head.innerHTML =
-            "<style>.border-top { border-top: 1px solid #d1d9e0 !important; }</style>";
-        const card = document.querySelector(".Card__hashed");
-        mockCheckRun(PROTECTIONS_RUN_HTML);
-        await fetchQueueState();
-
-        updateAllMergifyRows();
-
-        expect(rowOrder(card)).toEqual([
-            "Recommended action",
-            "Queue conditions",
-            "DIV",
-            "DIV",
-        ]);
-        const row = card.querySelector("[data-mergify-merge-box-row]");
-        expect(card.children[2]).toBe(row);
-        expect(getComputedStyle(row).borderTopWidth).toBe("0px");
-        document.head.innerHTML = "";
-    });
-
-    test("in the Overview page's summary card, sits above the protected-ref note, steady, one rule between them", async () => {
-        document.body.innerHTML =
-            '<div class="Card__hashed"><section aria-label="Recommended action">Cannot update this protected ref.</section><div><section aria-label="Merge status"></section></div></div>';
-        // The card draws a rule above each of its rows but the first.
-        document.head.innerHTML =
-            "<style>.Card__hashed > * + * { border-top: 1px solid #d1d9e0; }</style>";
-        const card = document.querySelector(".Card__hashed");
-        card.appendChild(buildMergifyRow("default"));
-        mockCheckRun(PROTECTIONS_RUN_HTML);
-        await fetchQueueState();
-
-        updateAllMergifyRows();
-
-        // The protected-ref note, Mergify's row, then GitHub's strip.
-        expect(rowOrder(card)).toEqual([
-            "Recommended action",
-            "Queue conditions",
-            "P",
-            "DIV",
-            "DIV",
-        ]);
-        expect(
-            card.lastElementChild.querySelector('[aria-label="Merge status"]'),
-        ).not.toBeNull();
-        const note = card.querySelector("[data-mergify-manual-merge-note]");
-        expect(getComputedStyle(note).borderTopWidth).toBe("0px");
-
-        const mutations = [];
-        const observer = new MutationObserver((m) => mutations.push(...m));
-        observer.observe(card, { childList: true });
-        updateAllMergifyRows();
-        updateAllMergifyRows();
-        await Promise.resolve();
-        observer.disconnect();
-        expect(mutations).toHaveLength(0);
-        document.head.innerHTML = "";
-    });
-
     test("goes back in place when GitHub redraws its rows", async () => {
         const box = mergeBox();
         mockCheckRun(PROTECTIONS_RUN_HTML);
@@ -1299,6 +1237,17 @@ describe("merge-box conditions row", () => {
 
         // Another pull request, after an in-page navigation.
         window.history.replaceState({}, "", "/acme/widget/pull/43");
+        resetQueueState();
+        updateAllMergifyRows();
+        expect(conditionsSection()).toBeNull();
+
+        // The same number in another repository.
+        window.history.replaceState({}, "", "/acme/widget/pull/42");
+        mockCheckRun(PROTECTIONS_RUN_HTML);
+        await fetchQueueState();
+        updateAllMergifyRows();
+        expect(conditionsSection()).not.toBeNull();
+        window.history.replaceState({}, "", "/acme/gadget/pull/42");
         resetQueueState();
         updateAllMergifyRows();
         expect(conditionsSection()).toBeNull();

@@ -10,6 +10,7 @@ import {
     timelineComments,
 } from "./dom.js";
 import { getLogoSvg, parseSvg } from "./logo.js";
+import { buildOverviewRow } from "./overviewRow.js";
 import {
     conditionMark,
     isUntargetedBaseCheckPage,
@@ -19,9 +20,11 @@ import {
 import {
     buildQueueSection,
     CONDITIONS_SECTION_ATTR,
+    octicon,
     placeQueueConditionsSection,
     QUEUE_PAYLOAD_STATES,
     sectionStartsExpanded,
+    sectionView,
 } from "./queueConditionsSection.js";
 import {
     describeQueueRequestHold,
@@ -106,20 +109,9 @@ export const QUEUE_POLL_INTERVAL = 15000;
 // GitHub's native <section id="mergify"> for the Mergify GitHub App check.
 export const MERGE_BOX_ROW_ATTR = "data-mergify-merge-box-row";
 
-// Tells the Overview page's summary card row, a "default" one laid out
-// differently, apart from the merge box's when it is rebuilt.
+// Tells the Overview page's summary card row, a "default" one that also draws
+// the queue's state, apart from the merge box's.
 const OVERVIEW_ROW_ATTR = "data-mergify-overview-row";
-
-function _markRow(row, variant) {
-    const overview = variant === "overview";
-    row.setAttribute(MERGE_BOX_ROW_ATTR, overview ? "default" : variant);
-    if (overview) row.setAttribute(OVERVIEW_ROW_ATTR, "");
-}
-
-function _rowVariant(row) {
-    if (row.hasAttribute(OVERVIEW_ROW_ATTR)) return "overview";
-    return row.getAttribute(MERGE_BOX_ROW_ATTR) || "default";
-}
 
 export function resetQueueState() {
     lastKnownQueueState = false;
@@ -809,6 +801,23 @@ function appendRefreshButton(container) {
     );
 }
 
+function _buildRefreshIconButton() {
+    const button = buildMergeBoxButton(
+        "refresh",
+        "",
+        "Refresh",
+        false,
+        "secondary",
+    );
+    button.setAttribute("aria-label", "Refresh");
+    button.style.width = "32px";
+    button.style.padding = "0";
+    button.style.display = "grid";
+    button.style.placeItems = "center";
+    button.appendChild(octicon("sync"));
+    return button;
+}
+
 // Append the queue and logs links via the caller's appendLink(href, text, svg),
 // honoring batch-PR restrictions: the queue link points at the batch peek
 // drawer while the batch PR is open and is dropped once it closes (the batch
@@ -929,51 +938,27 @@ function legacyConditions(state) {
     return lastKnownQueueConditions;
 }
 
-// The band closes a merge box, whose corners are round, but not the Overview
-// page's summary card.
-const _bandClass = (variant) =>
-    `bgColor-muted borderColor-muted border-top${variant === "overview" ? "" : " rounded-bottom-2"}`;
-
-// Buttons then links in a merge box; the other way round in the Overview
-// page's summary card, where GitHub's own button is at the right edge.
-function _fillBand(row, buttons, info, variant) {
-    if (variant !== "overview") {
-        if (buttons) row.appendChild(buttons);
-        row.appendChild(info);
-        return;
-    }
-    const brand = info.lastElementChild;
-    brand.style.marginLeft = "";
-    info.style.marginLeft = "";
-    info.prepend(brand);
-    row.appendChild(info);
-    if (buttons) {
-        buttons.style.marginLeft = "auto";
-        buttons.append(buttons.firstElementChild);
-        row.appendChild(buttons);
-    }
-}
-
-function buildLegacyDefaultRow(variant) {
+function buildLegacyDefaultRow() {
     const state = deriveQueueButtonState();
     const conditions = legacyConditions(state);
 
     const row = document.createElement("div");
-    _markRow(row, variant);
+    row.setAttribute(MERGE_BOX_ROW_ATTR, "default");
     row.dataset.mergifyShape = "legacy";
     row.dataset.mergifyConditionsKey = JSON.stringify(conditions);
-    row.className = _bandClass(variant);
+    row.className =
+        "bgColor-muted borderColor-muted border-top rounded-bottom-2";
     row.style.cssText =
         "display:flex;align-items:center;gap:8px;padding:var(--base-size-16,16px)!important;flex-wrap:wrap;";
 
-    let buttons = null;
     if (state !== "merged" && state !== "closed" && state !== "batch") {
-        buttons = document.createElement("div");
+        const buttons = document.createElement("div");
         buttons.style.cssText = "display:flex;gap:6px;";
         buttons.appendChild(
             buildQueueButton(state, conditions, conditions?.hold),
         );
         appendRefreshButton(buttons);
+        row.appendChild(buttons);
     }
 
     const info = buildBrandAndLinks();
@@ -989,7 +974,7 @@ function buildLegacyDefaultRow(variant) {
         info.insertBefore(status, info.lastChild);
     }
 
-    _fillBand(row, buttons, info, variant);
+    row.appendChild(info);
 
     return row;
 }
@@ -1072,10 +1057,11 @@ function buildLegacySidebarRow() {
 
 function buildLegacyRow(variant = "default") {
     if (variant === "sidebar") return buildLegacySidebarRow();
-    return buildLegacyDefaultRow(variant);
+    return buildLegacyDefaultRow();
 }
 
 export function buildMergifyRow(variant = "default") {
+    if (variant === "overview") return _buildOverviewCardRow();
     const payload = _currentPayload();
     if (payload) return buildRichRow(payload, variant);
     return buildLegacyRow(variant);
@@ -1231,19 +1217,16 @@ export function findOverviewSummaryCards() {
     ).filter(Boolean);
 }
 
-// Mergify's rows in that card go above GitHub's strip: hovering "Checks" there
-// opens a panel over whatever is under it, a button included. Moves nothing
-// once they are in place, or the page's mutation observer would spin.
+// Mergify's row in that card, and the note on GitHub's block above it, go above
+// GitHub's strip: hovering "Checks" there opens a panel over whatever is under
+// it, a button included. Moves nothing once they are in place, or the page's
+// mutation observer would spin.
 export function placeOverviewRows(card) {
     let above = card.querySelector(
         ':scope > section[aria-label="Recommended action"]',
     );
     if (!above) return;
-    for (const attr of [
-        CONDITIONS_SECTION_ATTR,
-        MANUAL_MERGE_NOTE_ATTR,
-        MERGE_BOX_ROW_ATTR,
-    ]) {
+    for (const attr of [MANUAL_MERGE_NOTE_ATTR, MERGE_BOX_ROW_ATTR]) {
         const row = card.querySelector(`:scope > [${attr}]`);
         if (!row) continue;
         if (above.nextElementSibling !== row) above.after(row);
@@ -1287,8 +1270,8 @@ export function findOverviewMergedTitles() {
 }
 
 // Says "by the merge queue" after GitHub's "Merged" rather than in a row of
-// Mergify's own that would repeat the rest of it. Returns the titles that say
-// it, and takes the words back from any title they no longer apply to.
+// Mergify's own that would repeat the rest of it, and takes the words back from
+// any title they no longer apply to.
 function _syncOverviewMergedTitles(model) {
     const titles =
         model?.queue?.state === "merged" ? findOverviewMergedTitles() : [];
@@ -1304,7 +1287,6 @@ function _syncOverviewMergedTitles(model) {
         words.textContent = " by the merge queue";
         title.appendChild(words);
     }
-    return titles;
 }
 
 // Called on every injection tick: adds, rebuilds, moves back or removes the
@@ -1312,41 +1294,36 @@ function _syncOverviewMergedTitles(model) {
 // observer does not spin.
 export function syncQueueConditionsSections() {
     const model = _sectionModel();
-    const pull = String(getPullRequestData().pull);
-    const mergedTitles = _syncOverviewMergedTitles(model);
-    const cards = findOverviewSummaryCards();
-    for (const container of [..._mergeBoxContainers(), ...cards]) {
+    const pull = _pullRequestKey();
+    _syncOverviewMergedTitles(model);
+    for (const container of _mergeBoxContainers()) {
         const existing = container.querySelector(
             `:scope > [${CONDITIONS_SECTION_ATTR}]`,
         );
-        const saidByGitHub = mergedTitles.some((title) =>
-            container.contains(title),
-        );
-        const section =
-            model && !saidByGitHub ? _sectionFor(model, existing, pull) : null;
+        const section = model ? _sectionFor(model, existing, pull) : null;
         if (!section) {
             // No answer is not an answer: between two states the check and
             // the status comment are rewritten one after the other, and the
             // row would blink out. It goes only once it cannot apply any more.
-            if (existing && (saidByGitHub || !_rowStillApplies(existing, pull)))
+            if (
+                existing &&
+                !_stateStillApplies(
+                    existing.getAttribute(CONDITIONS_SECTION_ATTR),
+                    existing.dataset.mergifyPull,
+                )
+            )
                 existing.remove();
             continue;
         }
         _ensureAdjacentRowsStyle();
-        if (!cards.includes(container)) {
-            placeQueueConditionsSection(container, section);
-            continue;
-        }
-        if (section.parentElement !== container) container.append(section);
-        placeOverviewRows(container);
+        placeQueueConditionsSection(container, section);
     }
 }
 
 // Where the conditions row lands right above Mergify's row or the
-// protected-ref note (the Overview page's summary card, a classic box without
-// a checks row), both would draw a rule between them: the lower one goes. A
-// stylesheet rule rather than a style set per tick, so that rebuilding either
-// row needs nothing more.
+// protected-ref note (a classic box without a checks row), both would draw a
+// rule between them: the lower one goes. A stylesheet rule rather than a style
+// set per tick, so that rebuilding either row needs nothing more.
 const ADJACENT_ROWS_STYLE_ID = "mergify-adjacent-rows-style";
 function _ensureAdjacentRowsStyle() {
     if (document.getElementById(ADJACENT_ROWS_STYLE_ID)) return;
@@ -1358,14 +1335,23 @@ function _ensureAdjacentRowsStyle() {
     document.head.appendChild(style);
 }
 
-function _rowStillApplies(section, pull) {
+// The page's pull request, told apart from the same number in another
+// repository: GitHub navigates between the two without a page load.
+function _pullRequestKey() {
+    const { org, repo, pull } = getPullRequestData();
+    return `${org}/${repo}#${pull}`;
+}
+
+// Whether a state drawn on pull request `pull` (its _pullRequestKey) still holds
+// when its sources say nothing.
+function _stateStillApplies(state, pull) {
     return (
         !lastKnownQueueUntargeted &&
-        section.dataset.mergifyPull === pull &&
+        pull === _pullRequestKey() &&
         isPullRequestOpen() &&
         !isPullRequestDraft() &&
         !isMergeQueueBatchPr() &&
-        !_queueStateLostItsPayload(section)
+        !_queueStateLostItsPayload(state)
     );
 }
 
@@ -1373,8 +1359,7 @@ function _rowStillApplies(section, pull) {
 // payload: mqPayload drops it only on a definite read without one (a
 // cancelled command rewrites the comment), never on a failed read. Nor does
 // a hold outlive both the payload and the check that named it.
-function _queueStateLostItsPayload(section) {
-    const state = section.getAttribute(CONDITIONS_SECTION_ATTR);
+function _queueStateLostItsPayload(state) {
     if (state === "held") return !_queueRequestHold(_currentPayload());
     return (
         (QUEUE_PAYLOAD_STATES.has(state) || state === "joining") &&
@@ -1393,15 +1378,7 @@ function _sectionFor(model, existing, pull) {
             conditionsSectionExpanded = next;
             section.dataset.mergifyKey = JSON.stringify([model, next]);
         },
-        times: () =>
-            model.queue
-                ? _queueTimes({
-                      state: model.queue.state,
-                      queued_at: model.queue.queuedAt,
-                      estimated_time_of_merge: model.queue.eta,
-                      left_at: model.queue.detail?.leftAt ?? null,
-                  })
-                : [],
+        times: () => _modelTimes(model),
     });
     if (!section) return null;
     section.dataset.mergifyKey = key;
@@ -1410,8 +1387,114 @@ function _sectionFor(model, existing, pull) {
     return section;
 }
 
+function _modelTimes(model) {
+    if (!model?.queue) return [];
+    return _queueTimes({
+        state: model.queue.state,
+        queued_at: model.queue.queuedAt,
+        estimated_time_of_merge: model.queue.eta,
+        left_at: model.queue.detail?.leftAt ?? null,
+    });
+}
+
+// What each row of the Overview page's summary card draws: { key, model, state,
+// pull }, the last three null when it has no queue state to tell.
+const _overviewDrawn = new WeakMap();
+
+function _buildOverviewCardRow() {
+    const row = document.createElement("div");
+    row.setAttribute(MERGE_BOX_ROW_ATTR, "default");
+    row.setAttribute(OVERVIEW_ROW_ATTR, "");
+    row.className = "borderColor-muted border-top";
+    _updateOverviewCardRow(row);
+    return row;
+}
+
+// The state to draw in the card: the page's, or the one already drawn while its
+// sources say nothing, as in the merge box. None where GitHub's own row says
+// the queue merged the pull request.
+function _overviewModel(drawn) {
+    const model = _sectionModel();
+    if (model?.queue?.state === "merged" && findOverviewMergedTitles().length)
+        return null;
+    if (sectionView(model)) return model;
+    return drawn?.model && _stateStillApplies(drawn.state, drawn.pull)
+        ? drawn.model
+        : null;
+}
+
+function _updateOverviewCardRow(row) {
+    const payload = _currentPayload();
+    if (payload) _etaPayload = payload;
+    const drawn = _overviewDrawn.get(row);
+    const model = _overviewModel(drawn);
+    const view = sectionView(model);
+    // Folded until a click, whatever the state: the card is a summary.
+    const expanded = conditionsSectionExpanded ?? false;
+
+    let button;
+    if (!payload) button = deriveQueueButtonState();
+    else if (payload.state === "merged") button = "merged";
+    else button = deriveQueueButtonStateFromPayload(payload.state);
+    const conditions = payload
+        ? lastKnownQueueConditions
+        : legacyConditions(button);
+    const hold = payload
+        ? _queueRequestHold(payload)
+        : (conditions?.hold ?? null);
+    const links = [];
+    appendBatchAwareLinks((href, text) => links.push({ href, text }));
+    const note = !payload && button === "merged" ? getMergedMessage() : null;
+
+    // Rebuilt only on a change, as every row is: see _richRowHash.
+    const keyFor = (unfolded) =>
+        JSON.stringify([
+            model,
+            unfolded,
+            button,
+            conditions?.met,
+            conditions?.hold,
+            hold,
+            links,
+            note,
+        ]);
+    const key = keyFor(expanded);
+    if (drawn?.key === key) return;
+
+    const buttons = [];
+    if (!["batch", "merged", "closed"].includes(button)) {
+        buttons.push(
+            _buildRefreshIconButton(),
+            buildQueueButton(button, conditions, hold),
+        );
+    }
+    const pull = _pullRequestKey();
+    const next = { key, model, state: view?.state ?? null, pull };
+    row.setAttribute("role", "region");
+    row.setAttribute("aria-label", view?.label ?? "Mergify");
+    row.replaceChildren(
+        ...buildOverviewRow({
+            view,
+            note,
+            links,
+            buttons,
+            expanded,
+            onToggle: (unfolded) => {
+                conditionsSectionExpanded = unfolded;
+                next.key = keyFor(unfolded);
+            },
+            times: () => _modelTimes(model),
+        }),
+    );
+    _overviewDrawn.set(row, next);
+}
+
 export function updateMergifyRow(row) {
-    const variant = _rowVariant(row);
+    if (row.hasAttribute(OVERVIEW_ROW_ATTR)) {
+        _updateOverviewCardRow(row);
+        return;
+    }
+    const variant = row.getAttribute(MERGE_BOX_ROW_ATTR) || "default";
     const currentShape = row.dataset.mergifyShape || "legacy";
     const payload = _currentPayload();
     const incomingShape = payload ? "rich" : "legacy";
@@ -1738,20 +1821,20 @@ function buildBrandAndLinks() {
     return info;
 }
 
-function buildButtonsRow(queueButtonState, hold, variant) {
+function buildButtonsRow(queueButtonState, hold) {
     const row = document.createElement("div");
     row.style.cssText =
         "display:flex;align-items:center;gap:8px;padding:var(--base-size-16,16px)!important;flex-wrap:wrap;";
-    let buttons = null;
     if (!["batch", "merged", "closed"].includes(queueButtonState)) {
-        buttons = document.createElement("div");
+        const buttons = document.createElement("div");
         buttons.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
         buttons.appendChild(
             buildQueueButton(queueButtonState, lastKnownQueueConditions, hold),
         );
         appendRefreshButton(buttons);
+        row.appendChild(buttons);
     }
-    _fillBand(row, buttons, buildBrandAndLinks(), variant);
+    row.appendChild(buildBrandAndLinks());
     return row;
 }
 
@@ -1887,11 +1970,11 @@ function buildMergedRow() {
     return row;
 }
 
-function _linksRow(variant) {
+function _linksRow() {
     const row = document.createElement("div");
     row.style.cssText =
         "display:flex;align-items:center;gap:12px;padding:var(--base-size-16,16px)!important;";
-    _fillBand(row, null, buildBrandAndLinks(), variant);
+    row.appendChild(buildBrandAndLinks());
     return row;
 }
 
@@ -1974,27 +2057,25 @@ export function buildRichRow(payload, variant = "default") {
     ensurePulseKeyframes();
     const data = getPullRequestData();
     const row = document.createElement("div");
-    _markRow(row, variant);
+    row.setAttribute(MERGE_BOX_ROW_ATTR, variant);
     row.setAttribute("data-mergify-hash", _richRowHash(payload, variant, data));
     row.dataset.mergifyShape = "rich";
     row.className =
         variant === "sidebar"
             ? "border-top border-bottom color-border-subtle"
-            : _bandClass(variant);
+            : "bgColor-muted borderColor-muted border-top rounded-bottom-2";
 
     // In the bottom merge box the queue's state is Mergify's own row above
     // (queueConditionsSection.js): this row keeps the actions and the links.
     // The merge-status sidebar has no such row and keeps the state line.
     const sidebar = variant === "sidebar";
     if (payload.state === "merged") {
-        row.appendChild(sidebar ? buildMergedRow() : _linksRow(variant));
+        row.appendChild(sidebar ? buildMergedRow() : _linksRow());
         return row;
     }
 
     const queueBtnState = deriveQueueButtonStateFromPayload(payload.state);
-    row.appendChild(
-        buildButtonsRow(queueBtnState, _queueRequestHold(payload), variant),
-    );
+    row.appendChild(buildButtonsRow(queueBtnState, _queueRequestHold(payload)));
     if (!sidebar) return row;
     row.appendChild(buildStateRow(payload, data.org, data.repo));
     if (!waitingConditions(payload)) {

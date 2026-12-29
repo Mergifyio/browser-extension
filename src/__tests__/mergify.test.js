@@ -22,7 +22,6 @@ const {
     injectContextPanel,
     renderMergifyContext,
     clearCommentsCache,
-    updateMergifyRow,
 } = require("../mergify");
 const {
     CANCELLED_REPORT_HTML,
@@ -254,36 +253,6 @@ describe("injectRowIntoMergeBox", () => {
 
             expect(observer.takeRecords()).toHaveLength(0);
             observer.disconnect();
-        });
-
-        it("ends on the queue button, Mergify's brand and links first", () => {
-            const card = summaryCard(RECOMMENDED, STRIP);
-            injectRowIntoMergeBox();
-
-            const labels = () =>
-                Array.from(
-                    card.querySelectorAll(
-                        "[data-mergify-merge-box-row] :is(a, button)",
-                    ),
-                    (el) => el.textContent.trim(),
-                );
-            const expected = [
-                "Mergify",
-                "Queue",
-                "Logs",
-                "Refresh",
-                "Add to merge queue",
-            ];
-            expect(labels()).toEqual(expected);
-
-            // Rebuilt in place, as when the queue's status comment appears.
-            const row = card.querySelector("[data-mergify-merge-box-row]");
-            row.dataset.mergifyShape = "rich";
-            updateMergifyRow(row);
-            expect(card.querySelector("[data-mergify-merge-box-row]")).not.toBe(
-                row,
-            );
-            expect(labels()).toEqual(expected);
         });
     });
 
