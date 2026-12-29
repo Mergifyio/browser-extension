@@ -270,6 +270,50 @@ function _removalConditions(detail) {
     return { met: false, entry, runUrl: null, checkStates };
 }
 
+// The view of a model with its state's look filled in, or null when there is
+// nothing to draw.
+export function sectionView(model) {
+    const view = model ? _view(model) : null;
+    if (!view) return null;
+    const look = STATES[view.state];
+    return {
+        ...look,
+        ...view,
+        title: view.title ?? look.title,
+        icon: view.icon ?? look.icon,
+    };
+}
+
+// The nodes of a view's summary, one per part; times(): the nodes saying when
+// the pull request was queued and should merge.
+export function summaryParts(view, times) {
+    const parts = [];
+    for (const part of view.summary) {
+        if (part === _TIMES) {
+            const nodes = times();
+            if (nodes.length === 0) continue;
+            const span = document.createElement("span");
+            span.setAttribute("data-mergify-queue-times", "");
+            span.append(...nodes);
+            parts.push(span);
+        } else if (typeof part === "object" && part?.code !== undefined) {
+            parts.push(_withCodeSpans(part.code));
+        } else if (typeof part === "object" && part) {
+            parts.push(_linkPart(part));
+        } else if (part) {
+            parts.push(document.createTextNode(part));
+        }
+    }
+    return parts;
+}
+
+export function appendJoined(element, parts) {
+    parts.forEach((node, i) => {
+        if (i > 0) element.append(" · ");
+        element.appendChild(node);
+    });
+}
+
 // Where the queued-at and estimated-merge times go: the caller fills it, and
 // its ticker keeps it current.
 const _TIMES = Symbol("times");
@@ -337,7 +381,7 @@ function _withCodeSpans(sentence) {
     return span;
 }
 
-function _octicon(name) {
+export function octicon(name) {
     const svg = document.createElementNS(SVG_NS, "svg");
     svg.setAttribute("viewBox", "0 0 16 16");
     svg.setAttribute("width", "16");
@@ -367,9 +411,8 @@ export function buildQueueSection(
     model,
     { expanded = false, onToggle = () => {}, times = () => [] } = {},
 ) {
-    const view = model ? _view(model) : null;
+    const view = sectionView(model);
     if (!view) return null;
-    const look = STATES[view.state];
     const foldable = Boolean(view.body);
 
     const section = document.createElement("section");
@@ -395,11 +438,11 @@ export function buildQueueSection(
     iconClip.style.cssText =
         "width:32px;height:32px;border-radius:50%;overflow:hidden;";
     const circle = document.createElement("div");
-    circle.className = `${look.circle} fgColor-onEmphasis`;
+    circle.className = `${view.circle} fgColor-onEmphasis`;
     // The class is GitHub's; the inline colour covers the pages that do not
     // load that Primer utility (the neutral one is missing on PR pages).
-    circle.style.cssText = `display:flex;width:32px;height:32px;align-items:center;justify-content:center;background-color:${look.fill};color:var(--fgColor-onEmphasis, #fff);`;
-    circle.appendChild(_octicon(view.icon ?? look.icon));
+    circle.style.cssText = `display:flex;width:32px;height:32px;align-items:center;justify-content:center;background-color:${view.fill};color:var(--fgColor-onEmphasis, #fff);`;
+    circle.appendChild(octicon(view.icon));
     iconClip.appendChild(circle);
     iconColumn.appendChild(iconClip);
 
@@ -408,34 +451,14 @@ export function buildQueueSection(
     const title = document.createElement("h3");
     title.style.cssText =
         "margin:0;font-family:var(--fontStack-sansSerifDisplay, inherit);font-size:16px;font-weight:600;line-height:24px;display:flex;align-items:center;gap:8px;";
-    title.textContent = view.title ?? look.title;
+    title.textContent = view.title;
     const subtitle = document.createElement("p");
     subtitle.className = "fgColor-muted mb-0";
     subtitle.setAttribute("data-mergify-conditions-summary", "");
     subtitle.style.cssText = view.wraps
         ? "font-size:14px;line-height:21px;overflow-wrap:anywhere;"
         : "font-size:14px;line-height:21px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-    const parts = [];
-    for (const part of view.summary) {
-        if (part === _TIMES) {
-            const nodes = times();
-            if (nodes.length === 0) continue;
-            const span = document.createElement("span");
-            span.setAttribute("data-mergify-queue-times", "");
-            span.append(...nodes);
-            parts.push(span);
-        } else if (typeof part === "object" && part?.code !== undefined) {
-            parts.push(_withCodeSpans(part.code));
-        } else if (typeof part === "object" && part) {
-            parts.push(_linkPart(part));
-        } else if (part) {
-            parts.push(document.createTextNode(part));
-        }
-    }
-    parts.forEach((node, i) => {
-        if (i > 0) subtitle.append(" · ");
-        subtitle.appendChild(node);
-    });
+    appendJoined(subtitle, summaryParts(view, times));
     subtitle.title = subtitle.textContent;
     text.append(title, subtitle);
 
@@ -457,7 +480,7 @@ export function buildQueueSection(
     chevronColumn.className = "fgColor-muted pr-2 pt-2";
     const chevron = document.createElement("div");
     chevron.style.cssText = `width:16px;height:16px;transition:transform .2s cubic-bezier(.6,0,.2,1);${expanded ? "transform:rotate(90deg);" : ""}`;
-    chevron.appendChild(_octicon("chevron"));
+    chevron.appendChild(octicon("chevron"));
     chevronColumn.appendChild(chevron);
 
     // GitHub covers the whole header with a transparent button.
