@@ -1,0 +1,1 @@
+Address review: a kept queue state is matched on repository and number, not the number alone; tests for the card and the merge box
