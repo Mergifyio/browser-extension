@@ -24,6 +24,7 @@ import {
     getMergifyConfigurationStatus,
     isMergifyEnabledOnTheRepo,
     MERGE_BOX_ROW_ATTR,
+    placeOverviewRows,
     resetQueueState,
     scheduleQueueStatePoll,
     startEtaTicker,
@@ -91,14 +92,16 @@ const MERGE_BOX_ANCHORS = [
     },
     {
         name: "Overview page summary card",
-        // At the card's foot, as at the foot of the classic merge box.
         find: findOverviewSummaryCards,
-        attach: (container, row) => container.appendChild(row),
+        attach: (container, row) => {
+            container.appendChild(row);
+            placeOverviewRows(container);
+        },
         // React renders the card's own section again once the page has
         // loaded and, on a closed or merged pull request where it is the
         // card's only child, puts it after the row.
-        keepLast: true,
-        variant: "default",
+        keepInPlace: placeOverviewRows,
+        variant: "overview",
     },
     {
         name: "merge-box-partial",
@@ -152,8 +155,7 @@ export function injectRowIntoMergeBox() {
             // duplicate rows on repeated MutationObserver ticks.
             const existing = container.querySelector(`[${MERGE_BOX_ROW_ATTR}]`);
             if (existing) {
-                if (anchor.keepLast && container.lastElementChild !== existing)
-                    container.appendChild(existing);
+                anchor.keepInPlace?.(container);
                 continue;
             }
             anchor.attach(container, buildMergifyRow(anchor.variant));

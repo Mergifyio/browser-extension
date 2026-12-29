@@ -27,6 +27,7 @@ const {
     findCommentComposer,
     findLastMergifyCommand,
     findOverviewMergedTitles,
+    findOverviewSummaryCards,
     getBaseRef,
     injectRowIntoMergeBox,
     isMergeQueueBatchPr,
@@ -265,5 +266,29 @@ describe.each(listGitHubDomEras())("%s", (era) => {
                 document.querySelectorAll(`[${MERGE_BOX_ROW_ATTR}]`).length,
             ).toBe(expected.mergeBoxRowVariants.length);
         });
+
+        // Hovering "Checks" in the card's strip opens a panel over whatever
+        // is under the strip.
+        if (expected.overviewCard) {
+            it("places Mergify above the Checks strip of the Overview page's summary card", () => {
+                injectRowIntoMergeBox();
+
+                const [card] = findOverviewSummaryCards();
+                const label = (el) =>
+                    el.hasAttribute(MERGE_BOX_ROW_ATTR)
+                        ? "Mergify"
+                        : (el.getAttribute("aria-label") ??
+                          el
+                              .querySelector(":scope > section")
+                              ?.getAttribute("aria-label"));
+                expect(Array.from(card.children, label)).toEqual(
+                    expected.overviewCard,
+                );
+            });
+        } else {
+            it("has no Overview page's summary card", () => {
+                expect(findOverviewSummaryCards()).toEqual([]);
+            });
+        }
     });
 });

@@ -1,0 +1,193 @@
+{
+    "description": "Where a pull request stands with the merge queue, on the Overview page's summary card: before it asks to enter, in the queue, removed from it and merged by it. The narrow window is the page recorded with its merge status panel open beside the card, on a pull request with no status comment: there the state comes from the Mergify Merge Queue check alone. No state carries a time, which the extension would draw as how long ago it was.",
+    "payload": {
+        "version": 1,
+        "state": "waiting",
+        "queue_rule_name": null,
+        "queued_at": null,
+        "estimated_time_of_merge": null,
+        "speculative_check_pr": null,
+        "required_conditions": [
+            {
+                "description": "any of",
+                "match": true,
+                "subconditions": [
+                    {
+                        "description": "all of",
+                        "match": true,
+                        "subconditions": [
+                            {
+                                "description": "#approved-reviews-by >= 1",
+                                "match": true,
+                                "subconditions": []
+                            },
+                            {
+                                "description": "check-success = ci",
+                                "match": true,
+                                "subconditions": []
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "description": "-closed",
+                "match": true,
+                "subconditions": []
+            },
+            {
+                "description": "-conflict",
+                "match": true,
+                "subconditions": []
+            },
+            {
+                "description": "-draft",
+                "match": true,
+                "subconditions": []
+            }
+        ]
+    },
+    "scenarios": [
+        {
+            "name": "its queue conditions met, in a narrow window",
+            "page": {
+                "era": "github_dom_2026_11",
+                "file": "github_pr_opened_overview"
+            },
+            "row": "default",
+            "checkTitle": "Merge queue is ready",
+            "payload": {},
+            "shows": [
+                "Queue conditions met",
+                "Ready to enter the merge queue",
+                "Add to merge queue"
+            ]
+        },
+        {
+            "name": "no queue rule for the files it changes, in a narrow window",
+            "page": {
+                "era": "github_dom_2026_11",
+                "file": "github_pr_opened_overview"
+            },
+            "row": "default",
+            "checkTitle": "Waiting for queue conditions to match",
+            "payload": {
+                "required_conditions": [
+                    {
+                        "description": "any of",
+                        "match": false,
+                        "subconditions": [
+                            {
+                                "description": "all of",
+                                "match": false,
+                                "subconditions": [
+                                    {
+                                        "description": "files ~= ^docs/",
+                                        "match": false,
+                                        "subconditions": []
+                                    },
+                                    {
+                                        "description": "#approved-reviews-by >= 1",
+                                        "match": true,
+                                        "subconditions": []
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "description": "-closed",
+                        "match": true,
+                        "subconditions": []
+                    },
+                    {
+                        "description": "-conflict",
+                        "match": true,
+                        "subconditions": []
+                    },
+                    {
+                        "description": "-draft",
+                        "match": true,
+                        "subconditions": []
+                    }
+                ]
+            },
+            "shows": ["Queue conditions can't match", "Add to merge queue"]
+        },
+        {
+            "name": "in the merge queue, its checks running",
+            "page": {
+                "era": "github_dom_2026_07",
+                "file": "github_pr_queued_overview"
+            },
+            "row": "default",
+            "checkTitle": "Running merge queue checks",
+            "payload": {
+                "state": "checking",
+                "speculative_check_pr": 77,
+                "required_conditions": [
+                    {
+                        "description": "check-success = ci",
+                        "match": false,
+                        "subconditions": []
+                    },
+                    {
+                        "description": "#approved-reviews-by >= 1",
+                        "match": true,
+                        "subconditions": []
+                    }
+                ]
+            },
+            "shows": [
+                "In the merge queue",
+                "draft pull request #77",
+                "Remove from merge queue"
+            ]
+        },
+        {
+            "name": "removed from the merge queue, its checks failed",
+            "page": {
+                "era": "github_dom_2026_07",
+                "file": "github_pr_queued_overview"
+            },
+            "row": "default",
+            "checkTitle": "Removed from the merge queue",
+            "payload": {
+                "state": "dequeued",
+                "required_conditions": [],
+                "dequeue_reason": {
+                    "code": "CHECKS_FAILED",
+                    "label": "checks failed",
+                    "message": "The merge queue checks failed",
+                    "checks": ["ci"],
+                    "conditions": [
+                        {
+                            "description": "check-success = ci",
+                            "match": false,
+                            "subconditions": []
+                        }
+                    ]
+                }
+            },
+            "shows": [
+                "Removed from the merge queue",
+                "The merge queue checks failed",
+                "Add to merge queue"
+            ]
+        },
+        {
+            "name": "merged by the merge queue",
+            "page": {
+                "era": "github_dom_2026_07",
+                "file": "github_pr_merged_overview"
+            },
+            "row": "default",
+            "checkTitle": "Merged",
+            "payload": {
+                "state": "merged",
+                "required_conditions": []
+            },
+            "shows": ["Mergify", "Queue", "Logs"]
+        }
+    ]
+}
