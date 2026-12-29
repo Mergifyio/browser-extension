@@ -106,6 +106,21 @@ export const QUEUE_POLL_INTERVAL = 15000;
 // GitHub's native <section id="mergify"> for the Mergify GitHub App check.
 export const MERGE_BOX_ROW_ATTR = "data-mergify-merge-box-row";
 
+// Tells the Overview page's summary card row, a "default" one laid out
+// differently, apart from the merge box's when it is rebuilt.
+const OVERVIEW_ROW_ATTR = "data-mergify-overview-row";
+
+function _markRow(row, variant) {
+    const overview = variant === "overview";
+    row.setAttribute(MERGE_BOX_ROW_ATTR, overview ? "default" : variant);
+    if (overview) row.setAttribute(OVERVIEW_ROW_ATTR, "");
+}
+
+function _rowVariant(row) {
+    if (row.hasAttribute(OVERVIEW_ROW_ATTR)) return "overview";
+    return row.getAttribute(MERGE_BOX_ROW_ATTR) || "default";
+}
+
 export function resetQueueState() {
     lastKnownQueueState = false;
     lastKnownQueueConditions = null;
@@ -914,27 +929,51 @@ function legacyConditions(state) {
     return lastKnownQueueConditions;
 }
 
-function buildLegacyDefaultRow() {
+// The band closes a merge box, whose corners are round, but not the Overview
+// page's summary card.
+const _bandClass = (variant) =>
+    `bgColor-muted borderColor-muted border-top${variant === "overview" ? "" : " rounded-bottom-2"}`;
+
+// Buttons then links in a merge box; the other way round in the Overview
+// page's summary card, where GitHub's own button is at the right edge.
+function _fillBand(row, buttons, info, variant) {
+    if (variant !== "overview") {
+        if (buttons) row.appendChild(buttons);
+        row.appendChild(info);
+        return;
+    }
+    const brand = info.lastElementChild;
+    brand.style.marginLeft = "";
+    info.style.marginLeft = "";
+    info.prepend(brand);
+    row.appendChild(info);
+    if (buttons) {
+        buttons.style.marginLeft = "auto";
+        buttons.append(buttons.firstElementChild);
+        row.appendChild(buttons);
+    }
+}
+
+function buildLegacyDefaultRow(variant) {
     const state = deriveQueueButtonState();
     const conditions = legacyConditions(state);
 
     const row = document.createElement("div");
-    row.setAttribute(MERGE_BOX_ROW_ATTR, "default");
+    _markRow(row, variant);
     row.dataset.mergifyShape = "legacy";
     row.dataset.mergifyConditionsKey = JSON.stringify(conditions);
-    row.className =
-        "bgColor-muted borderColor-muted border-top rounded-bottom-2";
+    row.className = _bandClass(variant);
     row.style.cssText =
         "display:flex;align-items:center;gap:8px;padding:var(--base-size-16,16px)!important;flex-wrap:wrap;";
 
+    let buttons = null;
     if (state !== "merged" && state !== "closed" && state !== "batch") {
-        const buttons = document.createElement("div");
+        buttons = document.createElement("div");
         buttons.style.cssText = "display:flex;gap:6px;";
         buttons.appendChild(
             buildQueueButton(state, conditions, conditions?.hold),
         );
         appendRefreshButton(buttons);
-        row.appendChild(buttons);
     }
 
     const info = buildBrandAndLinks();
@@ -950,7 +989,7 @@ function buildLegacyDefaultRow() {
         info.insertBefore(status, info.lastChild);
     }
 
-    row.appendChild(info);
+    _fillBand(row, buttons, info, variant);
 
     return row;
 }
@@ -1033,7 +1072,7 @@ function buildLegacySidebarRow() {
 
 function buildLegacyRow(variant = "default") {
     if (variant === "sidebar") return buildLegacySidebarRow();
-    return buildLegacyDefaultRow();
+    return buildLegacyDefaultRow(variant);
 }
 
 export function buildMergifyRow(variant = "default") {
@@ -1192,9 +1231,27 @@ export function findOverviewSummaryCards() {
     ).filter(Boolean);
 }
 
-// The merge boxes the conditions row goes in: GitHub's bottom one and the
-// Overview page's summary card, the same containers the Mergify row is
-// attached to.
+// Mergify's rows in that card go above GitHub's strip: hovering "Checks" there
+// opens a panel over whatever is under it, a button included. Moves nothing
+// once they are in place, or the page's mutation observer would spin.
+export function placeOverviewRows(card) {
+    let above = card.querySelector(
+        ':scope > section[aria-label="Recommended action"]',
+    );
+    if (!above) return;
+    for (const attr of [
+        CONDITIONS_SECTION_ATTR,
+        MANUAL_MERGE_NOTE_ATTR,
+        MERGE_BOX_ROW_ATTR,
+    ]) {
+        const row = card.querySelector(`:scope > [${attr}]`);
+        if (!row) continue;
+        if (above.nextElementSibling !== row) above.after(row);
+        above = row;
+    }
+}
+
+// GitHub's bottom merge box, the container the Mergify row is attached to.
 function _mergeBoxContainers() {
     return Array.from(
         document.querySelectorAll('[data-testid="mergebox-partial"]'),
@@ -1205,8 +1262,7 @@ function _mergeBoxContainers() {
                     '[data-testid="mergebox-border-container"]',
                 ) || partial.querySelector(".border.rounded-2"),
         )
-        .filter(Boolean)
-        .concat(findOverviewSummaryCards());
+        .filter(Boolean);
 }
 
 // GitHub's own row in the Overview page's summary card for a merged pull
@@ -1258,7 +1314,8 @@ export function syncQueueConditionsSections() {
     const model = _sectionModel();
     const pull = String(getPullRequestData().pull);
     const mergedTitles = _syncOverviewMergedTitles(model);
-    for (const container of _mergeBoxContainers()) {
+    const cards = findOverviewSummaryCards();
+    for (const container of [..._mergeBoxContainers(), ...cards]) {
         const existing = container.querySelector(
             `:scope > [${CONDITIONS_SECTION_ATTR}]`,
         );
@@ -1276,7 +1333,12 @@ export function syncQueueConditionsSections() {
             continue;
         }
         _ensureAdjacentRowsStyle();
-        placeQueueConditionsSection(container, section);
+        if (!cards.includes(container)) {
+            placeQueueConditionsSection(container, section);
+            continue;
+        }
+        if (section.parentElement !== container) container.append(section);
+        placeOverviewRows(container);
     }
 }
 
@@ -1349,7 +1411,7 @@ function _sectionFor(model, existing, pull) {
 }
 
 export function updateMergifyRow(row) {
-    const variant = row.getAttribute(MERGE_BOX_ROW_ATTR) || "default";
+    const variant = _rowVariant(row);
     const currentShape = row.dataset.mergifyShape || "legacy";
     const payload = _currentPayload();
     const incomingShape = payload ? "rich" : "legacy";
@@ -1676,20 +1738,20 @@ function buildBrandAndLinks() {
     return info;
 }
 
-function buildButtonsRow(queueButtonState, hold) {
+function buildButtonsRow(queueButtonState, hold, variant) {
     const row = document.createElement("div");
     row.style.cssText =
         "display:flex;align-items:center;gap:8px;padding:var(--base-size-16,16px)!important;flex-wrap:wrap;";
+    let buttons = null;
     if (!["batch", "merged", "closed"].includes(queueButtonState)) {
-        const buttons = document.createElement("div");
+        buttons = document.createElement("div");
         buttons.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
         buttons.appendChild(
             buildQueueButton(queueButtonState, lastKnownQueueConditions, hold),
         );
         appendRefreshButton(buttons);
-        row.appendChild(buttons);
     }
-    row.appendChild(buildBrandAndLinks());
+    _fillBand(row, buttons, buildBrandAndLinks(), variant);
     return row;
 }
 
@@ -1825,11 +1887,11 @@ function buildMergedRow() {
     return row;
 }
 
-function _linksRow() {
+function _linksRow(variant) {
     const row = document.createElement("div");
     row.style.cssText =
         "display:flex;align-items:center;gap:12px;padding:var(--base-size-16,16px)!important;";
-    row.appendChild(buildBrandAndLinks());
+    _fillBand(row, null, buildBrandAndLinks(), variant);
     return row;
 }
 
@@ -1912,25 +1974,27 @@ export function buildRichRow(payload, variant = "default") {
     ensurePulseKeyframes();
     const data = getPullRequestData();
     const row = document.createElement("div");
-    row.setAttribute(MERGE_BOX_ROW_ATTR, variant);
+    _markRow(row, variant);
     row.setAttribute("data-mergify-hash", _richRowHash(payload, variant, data));
     row.dataset.mergifyShape = "rich";
     row.className =
         variant === "sidebar"
             ? "border-top border-bottom color-border-subtle"
-            : "bgColor-muted borderColor-muted border-top rounded-bottom-2";
+            : _bandClass(variant);
 
     // In the bottom merge box the queue's state is Mergify's own row above
     // (queueConditionsSection.js): this row keeps the actions and the links.
     // The merge-status sidebar has no such row and keeps the state line.
     const sidebar = variant === "sidebar";
     if (payload.state === "merged") {
-        row.appendChild(sidebar ? buildMergedRow() : _linksRow());
+        row.appendChild(sidebar ? buildMergedRow() : _linksRow(variant));
         return row;
     }
 
     const queueBtnState = deriveQueueButtonStateFromPayload(payload.state);
-    row.appendChild(buildButtonsRow(queueBtnState, _queueRequestHold(payload)));
+    row.appendChild(
+        buildButtonsRow(queueBtnState, _queueRequestHold(payload), variant),
+    );
     if (!sidebar) return row;
     row.appendChild(buildStateRow(payload, data.org, data.repo));
     if (!waitingConditions(payload)) {

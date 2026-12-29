@@ -65,6 +65,7 @@ listed in each era's `description`.
 | `authoredByMergify` | header-scoped Mergify-authorship detection outcome |
 | `mergedByMergify` | merged-commit timeline entry authored by Mergify |
 | `overviewMergedTitle` | the Overview page's summary card carries GitHub's "Merged" title, which the merge queue's merged state is appended to |
+| `overviewCard` | what the Overview page's summary card holds from top to bottom once Mergify's row is in it, GitHub's sections by their label; `null` on a page without the card |
 | `queued` | a Mergify Merge Queue check reports the PR as queued |
 | `baseRef` | base branch readable from the page, or `null` |
 | `mergeBoxRowVariants` | `data-mergify-merge-box-row` values the injector must create; `[]` when the page has no anchor |

@@ -1211,13 +1211,13 @@ describe("merge-box conditions row", () => {
 
         expect(rowOrder(card)).toEqual([
             "Recommended action",
-            "DIV",
             "Queue conditions",
             "DIV",
+            "DIV",
         ]);
-        expect(getComputedStyle(card.lastElementChild).borderTopWidth).toBe(
-            "0px",
-        );
+        const row = card.querySelector("[data-mergify-merge-box-row]");
+        expect(card.children[2]).toBe(row);
+        expect(getComputedStyle(row).borderTopWidth).toBe("0px");
         document.head.innerHTML = "";
     });
 
@@ -1234,14 +1234,17 @@ describe("merge-box conditions row", () => {
 
         updateAllMergifyRows();
 
-        // The protected-ref note, then Mergify's row.
+        // The protected-ref note, Mergify's row, then GitHub's strip.
         expect(rowOrder(card)).toEqual([
             "Recommended action",
-            "DIV",
             "Queue conditions",
             "P",
             "DIV",
+            "DIV",
         ]);
+        expect(
+            card.lastElementChild.querySelector('[aria-label="Merge status"]'),
+        ).not.toBeNull();
         const note = card.querySelector("[data-mergify-manual-merge-note]");
         expect(getComputedStyle(note).borderTopWidth).toBe("0px");
 

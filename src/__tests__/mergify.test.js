@@ -22,6 +22,7 @@ const {
     injectContextPanel,
     renderMergifyContext,
     clearCommentsCache,
+    updateMergifyRow,
 } = require("../mergify");
 const {
     CANCELLED_REPORT_HTML,
@@ -163,59 +164,127 @@ describe("injectRowIntoMergeBox", () => {
         ).not.toBeNull();
     });
 
-    it("injects at the foot of the Overview page's summary card", () => {
+    describe("in the Overview page's summary card", () => {
         // GitHub's Overview page: no merge box until its Merge status panel
         // is opened, a summary card holding GitHub's Merge button instead.
-        document.body.innerHTML = `
-            <div class="Card__hashed">
-                <section aria-label="Recommended action"><ul><li>Ready to merge</li></ul></section>
-                <div><section aria-label="Merge status"></section></div>
-            </div>`;
+        const RECOMMENDED =
+            '<section aria-label="Recommended action"><ul><li>Ready to merge</li></ul></section>';
+        const STRIP =
+            '<div id="strip"><section aria-label="Merge status"></section></div>';
 
-        expect(injectRowIntoMergeBox()).toBe(true);
+        function summaryCard(...sections) {
+            document.body.innerHTML = `<div class="Card__hashed">${sections.join("")}</div>`;
+            return document.querySelector(".Card__hashed");
+        }
 
-        const card = document.querySelector(".Card__hashed");
-        const row = card.lastElementChild;
-        expect(row.getAttribute("data-mergify-merge-box-row")).toBe("default");
-        expect(
-            document.querySelectorAll("[data-mergify-merge-box-row]").length,
-        ).toBe(1);
-    });
+        const order = (card) =>
+            Array.from(card.children, (el) =>
+                el.hasAttribute("data-mergify-merge-box-row")
+                    ? "Mergify"
+                    : (el.getAttribute("aria-label") ?? el.id),
+            );
 
-    it("moves the row back to the card's foot when GitHub redraws its section after it", () => {
-        // A closed pull request's card: its section is its only child, and
-        // React puts it back after the row when it renders it again.
-        document.body.innerHTML = `
-            <div class="Card__hashed">
-                <section aria-label="Recommended action"><ul><li>Closed</li></ul></section>
-            </div>`;
-        injectRowIntoMergeBox();
-        const card = document.querySelector(".Card__hashed");
-        const row = card.lastElementChild;
-        card.appendChild(card.querySelector("section"));
+        it("goes between GitHub's recommended action and its strip", () => {
+            const card = summaryCard(RECOMMENDED, STRIP);
 
-        expect(injectRowIntoMergeBox()).toBe(false);
+            expect(injectRowIntoMergeBox()).toBe(true);
 
-        expect(card.lastElementChild).toBe(row);
-        expect(
-            document.querySelectorAll("[data-mergify-merge-box-row]").length,
-        ).toBe(1);
-    });
+            expect(order(card)).toEqual([
+                "Recommended action",
+                "Mergify",
+                "strip",
+            ]);
+            expect(
+                card.children[1].getAttribute("data-mergify-merge-box-row"),
+            ).toBe("default");
+        });
 
-    it("leaves the card's row alone once it is at the foot", () => {
-        document.body.innerHTML = `
-            <div class="Card__hashed">
-                <section aria-label="Recommended action"></section>
-            </div>`;
-        injectRowIntoMergeBox();
+        it("goes after the recommended action when the card has no strip", () => {
+            const card = summaryCard(RECOMMENDED);
 
-        const mutations = [];
-        const observer = new MutationObserver((m) => mutations.push(...m));
-        observer.observe(document.body, { childList: true, subtree: true });
-        injectRowIntoMergeBox();
-        observer.disconnect();
+            injectRowIntoMergeBox();
 
-        expect(mutations.concat(observer.takeRecords())).toHaveLength(0);
+            expect(order(card)).toEqual(["Recommended action", "Mergify"]);
+        });
+
+        it.each([
+            // A closed pull request's card: its section is its only child,
+            // and React puts it back after the row.
+            [
+                "its section after the row",
+                (card) => card.append(card.querySelector("section")),
+                ["Recommended action", "Mergify"],
+                [RECOMMENDED],
+            ],
+            [
+                "its strip before the row",
+                (card) =>
+                    card.firstElementChild.after(card.querySelector("#strip")),
+                ["Recommended action", "Mergify", "strip"],
+                [RECOMMENDED, STRIP],
+            ],
+            [
+                "a strip the card did not have",
+                (card) => card.insertAdjacentHTML("beforeend", STRIP),
+                ["Recommended action", "Mergify", "strip"],
+                [RECOMMENDED],
+            ],
+        ])(
+            "keeps its place when GitHub draws %s",
+            (_what, redraw, expected, sections) => {
+                const card = summaryCard(...sections);
+                injectRowIntoMergeBox();
+                const row = card.querySelector("[data-mergify-merge-box-row]");
+                redraw(card);
+
+                expect(injectRowIntoMergeBox()).toBe(false);
+
+                expect(order(card)).toEqual(expected);
+                expect(card.children[1]).toBe(row);
+            },
+        );
+
+        it("is left alone once it is in place", () => {
+            summaryCard(RECOMMENDED, STRIP);
+            injectRowIntoMergeBox();
+
+            const observer = new MutationObserver(() => {});
+            observer.observe(document.body, { childList: true, subtree: true });
+            injectRowIntoMergeBox();
+
+            expect(observer.takeRecords()).toHaveLength(0);
+            observer.disconnect();
+        });
+
+        it("ends on the queue button, Mergify's brand and links first", () => {
+            const card = summaryCard(RECOMMENDED, STRIP);
+            injectRowIntoMergeBox();
+
+            const labels = () =>
+                Array.from(
+                    card.querySelectorAll(
+                        "[data-mergify-merge-box-row] :is(a, button)",
+                    ),
+                    (el) => el.textContent.trim(),
+                );
+            const expected = [
+                "Mergify",
+                "Queue",
+                "Logs",
+                "Refresh",
+                "Add to merge queue",
+            ];
+            expect(labels()).toEqual(expected);
+
+            // Rebuilt in place, as when the queue's status comment appears.
+            const row = card.querySelector("[data-mergify-merge-box-row]");
+            row.dataset.mergifyShape = "rich";
+            updateMergifyRow(row);
+            expect(card.querySelector("[data-mergify-merge-box-row]")).not.toBe(
+                row,
+            );
+            expect(labels()).toEqual(expected);
+        });
     });
 
     it("returns false when no merge box is present", () => {
