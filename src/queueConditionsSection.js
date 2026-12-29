@@ -31,8 +31,8 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 
 // Octicons, 16px (@primer/octicons 19): `check` and `x` as GitHub draws them
 // in its rows' circles, `clock` for the wait, `git-merge-queue`, `lock`,
-// `iterations` and `git-merge` for the queue's states, `chevron-right` for
-// the fold.
+// `iterations` and `git-merge` for the queue's states, `sync` for Refresh,
+// `chevron-right` for the fold.
 const ICON_PATHS = {
     "git-merge-queue":
         "M3.75 4.5a1.25 1.25 0 1 0 0-2.5 1.25 1.25 0 0 0 0 2.5ZM3 7.75a.75.75 0 0 1 1.5 0v2.878a2.251 2.251 0 1 1-1.5 0Zm.75 5.75a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm5-7.75a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0Zm5.75 2.5a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-1.5 0a.75.75 0 1 0-1.5 0 .75.75 0 0 0 1.5 0Z",
@@ -44,6 +44,7 @@ const ICON_PATHS = {
     check: "M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z",
     x: "M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z",
     clock: "M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm7-3.25v2.992l2.028.812a.75.75 0 0 1-.557 1.392l-2.5-1A.751.751 0 0 1 7 8.25v-3.5a.75.75 0 0 1 1.5 0Z",
+    sync: "M1.705 8.005a.75.75 0 0 1 .834.656 5.5 5.5 0 0 0 9.592 2.97l-1.204-1.204a.25.25 0 0 1 .177-.427h3.646a.25.25 0 0 1 .25.25v3.646a.25.25 0 0 1-.427.177l-1.38-1.38A7.002 7.002 0 0 1 1.05 8.84a.75.75 0 0 1 .656-.834ZM8 2.5a5.487 5.487 0 0 0-4.131 1.869l1.204 1.204A.25.25 0 0 1 4.896 6H1.25A.25.25 0 0 1 1 5.75V2.104a.25.25 0 0 1 .427-.177l1.38 1.38A7.002 7.002 0 0 1 14.95 7.16a.75.75 0 0 1-1.49.178A5.5 5.5 0 0 0 8 2.5Z",
     chevron:
         "M6.22 3.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L9.94 8 6.22 4.28a.75.75 0 0 1 0-1.06Z",
 };
@@ -140,8 +141,9 @@ export const QUEUE_PAYLOAD_STATES = new Set([
 ]);
 
 // What the row shows for a model: { conditions } or { hold, pull } before the
-// queue, { queue } once in it. queue: { state, queuedAt, eta, specPr,
-// required, mergedMessage, repoPath }.
+// queue, { queue } once in it. `hasConditions` says the body holds conditions,
+// `checksRunIn` draws the draft pull request the checks run in. queue: { state,
+// queuedAt, eta, specPr, required, mergedMessage, repoPath }.
 function _view(model) {
     if (model.hold) {
         const words = describeQueueRequestHold(model.hold, model.pull);
@@ -162,6 +164,7 @@ function _view(model) {
             state: verdict.state,
             label: "Queue conditions",
             summary: [verdict.summary],
+            hasConditions: verdict.state !== "met",
             body:
                 verdict.state === "met"
                     ? null
@@ -210,6 +213,7 @@ function _view(model) {
             summary: reason
                 ? [reason, log("", "activity log", ""), _TIMES]
                 : [log("Its ", "activity log", " says why"), _TIMES],
+            hasConditions: Boolean(conditions),
             body: conditions
                 ? () =>
                       buildQueueConditionsTree(conditions) ?? _detailsOnly(null)
@@ -241,6 +245,8 @@ function _view(model) {
         icon: step?.icon,
         label: "Merge queue",
         summary,
+        hasConditions: Boolean(unmet),
+        checksRunIn: queue.specPr ? () => _checksRunIn(queue) : null,
         body: hasBody
             ? () => _queueBody(queue, unmet ? conditions : null)
             : null,
@@ -318,19 +324,25 @@ export function appendJoined(element, parts) {
 // its ticker keeps it current.
 const _TIMES = Symbol("times");
 
+function _checksRunIn(queue) {
+    const span = document.createElement("span");
+    span.setAttribute("data-mergify-spec-pr", "");
+    const link = document.createElement("a");
+    link.href = `${queue.repoPath}/pull/${queue.specPr}`;
+    link.style.color = "var(--fgColor-accent, #0969da)";
+    link.textContent = `draft pull request #${queue.specPr}`;
+    span.append("Checks run in ", link);
+    return span;
+}
+
 function _queueBody(queue, conditions) {
     const body = document.createElement("div");
     body.style.cssText = "display:flex;flex-direction:column;min-width:0;";
     if (queue.specPr) {
         const line = document.createElement("div");
-        line.setAttribute("data-mergify-spec-pr", "");
         line.style.cssText =
             "font-size:14px;line-height:20px;padding:4px 0;color:var(--fgColor-muted, #59636e);";
-        const link = document.createElement("a");
-        link.href = `${queue.repoPath}/pull/${queue.specPr}`;
-        link.style.color = "var(--fgColor-accent, #0969da)";
-        link.textContent = `draft pull request #${queue.specPr}`;
-        line.append("Checks run in ", link);
+        line.appendChild(_checksRunIn(queue));
         body.appendChild(line);
     }
     if (conditions) {
